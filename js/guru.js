@@ -276,12 +276,19 @@ export async function deleteGuruUjian(ujianId) {
   }
 }
 
-// ================= SOAL BUILDER & PARSER AIKEN UNIVERSAL =================
+// ================= SOAL BUILDER, SCAN GAMBAR/PDF & AIKEN =================
 export function openSoalBuilder(ujianId) {
   const ujian = guruUjian.find(u => u.id === ujianId);
   if (!ujian) return;
   document.getElementById("builderUjianId").value = ujianId;
   document.getElementById("builderUjianTitle").innerText = `${ujian.judul} (Kelas ${ujian.tingkat} • ${ujian.mapel})`;
+
+  const savedKey = localStorage.getItem("lms_gemini_api_key") || "";
+  const keyInput = document.getElementById("scanGeminiApiKey");
+  if (keyInput && savedKey) keyInput.value = savedKey;
+  const statusEl = document.getElementById("scanSoalStatus");
+  if (statusEl) statusEl.innerText = "";
+
   editingUjianSoal = JSON.parse(JSON.stringify(ujian.soal || []));
   renderBuilderSoalList();
   openModal("modalSoalBuilder");
@@ -291,7 +298,7 @@ function renderBuilderSoalList() {
   const box = document.getElementById("builderSoalList");
   if (!box) return;
   if (editingUjianSoal.length === 0) {
-    box.innerHTML = `<p class="text-sm text-slate-400 text-center py-6">Belum ada soal. Tambahkan manual atau gunakan Import Format Teks (Aiken).</p>`;
+    box.innerHTML = `<p class="text-sm text-slate-400 text-center py-6">Belum ada soal. Scan gambar/PDF, tambahkan manual, atau gunakan Import Format Teks (Aiken).</p>`;
     return;
   }
   box.innerHTML = editingUjianSoal
@@ -351,14 +358,11 @@ export function addManualSoal() {
   showToast("Soal ditambahkan ke daftar (jangan lupa klik Simpan Paket Soal).", "info");
 }
 
-export function importAikenUniversal() {
-  const raw = document.getElementById("soalImportAiken").value.trim();
-  if (!raw) return showToast("Tempel teks soal format Aiken terlebih dahulu.", "warn");
+function parseAikenLines(rawText) {
+  const blocks = rawText.split(/\n\s*\n/);
+  const parsed = [];
 
-  const blocks = raw.split(/\n\s*\n/);
-  let added = 0;
-
-  blocks.forEach(block => {
+  blocks.forEach((block, bIdx) => {
     const lines = block.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     if (lines.length < 2) return;
 
@@ -380,23 +384,216 @@ export function importAikenUniversal() {
     });
 
     if (tanyaLines.length > 0 && (opsi.length >= 2 || tipe === "ISIAN" || tipe === "ESSAY")) {
-      editingUjianSoal.push({
-        id: `S_${Date.now()}_${added}`,
+      parsed.push({
+        id: `S_${Date.now()}_${bIdx}_${Math.random().toString(36).slice(2, 5)}`,
         tipe,
         pertanyaan: tanyaLines.join("\n"),
         opsi,
         kunci: tipe === "PGK" ? kunci.split(/[,\s]+/).filter(Boolean) : kunci
       });
-      added++;
     }
   });
+  return parsed;
+}
 
-  if (added === 0) {
+export function importAikenUniversal() {
+  const raw = document.getElementById("soalImportAiken").value.trim();
+  if (!raw) return showToast("Tempel teks soal format Aiken terlebih dahulu.", "warn");
+
+  const parsed = parseAikenLines(raw);
+  if (parsed.length === 0) {
     return showToast("Format tidak dikenali. Gunakan format Aiken standar (Opsi A. B. C. D. dan ANSWER:/KUNCI:).", "error");
   }
+
+  editingUjianSoal.push(...parsed);
   document.getElementById("soalImportAiken").value = "";
   renderBuilderSoalList();
-  showToast(`${added} soal berhasil diimpor. Klik 'Simpan Paket Soal' untuk menyimpan.`, "success");
+  showToast(`${parsed.length} soal berhasil diimpor. Klik 'Simpan Paket Soal' untuk menyimpan.`, "success");
+}
+
+// ================= SCAN GAMBAR & PDF LANGSUNG DI BROWSER =================
+function compressImageToBase64(fileOrCanvas, maxWidth = 1500) {
+  return new Promise((resolve, reject) => {
+    if (fileOrCanvas instanceof HTMLCanvasElement) {
+      const dataUrl = fileOrCanvas.toDataURL("image/jpeg", 0.85);
+      return resolve(dataUrl.split(",")[1]);
+    }
+    const reader = new FileReader();
+    reader.onload = e => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / img.width);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.85).split(",")[1]);
+      };
+      img.onerror = reject;
+      img.src = e.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(fileOrCanvas);
+  });
+}
+
+async function callGeminiVisionForSoal(base64Jpeg, apiKey) {
+  const prompt = `Ekstrak seluruh soal ujian dari gambar ini ke dalam JSON array murni (tanpa markdown \`\`\`json).
+Setiap elemen JSON harus memiliki struktur:
+{
+  "tipe": "PG" | "PGK" | "ISIAN" | "ESSAY",
+  "pertanyaan": "teks soal (jika ada rumus matematika/kimia tulis dalam LaTeX $...$)",
+  "opsi": ["teks opsi A tanpa huruf A.", "teks opsi B", ...],
+  "kunci": "A" (atau array ["A","C"] untuk PGK, atau "" jika kunci tidak tertera di gambar)
+}
+Abaikan header sekolah, nomor halaman, atau instruksi umum.`;
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [
+        {
+          parts: [
+            { text: prompt },
+            { inline_data: { mime_type: "image/jpeg", data: base64Jpeg } }
+          ]
+        }
+      ],
+      generationConfig: { responseMimeType: "application/json" }
+    })
+  });
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody?.error?.message || `HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+  const cleaned = rawText.replace(/```json|```/gi, "").trim();
+  const arr = JSON.parse(cleaned);
+  return Array.isArray(arr) ? arr : [];
+}
+
+export async function scanSoalFromFile() {
+  const fileInput = document.getElementById("scanSoalFile");
+  const apiKeyInput = document.getElementById("scanGeminiApiKey");
+  const statusEl = document.getElementById("scanSoalStatus");
+  const file = fileInput?.files?.[0];
+  const apiKey = apiKeyInput?.value.trim() || "";
+
+  if (!file) return showToast("Pilih file gambar atau PDF terlebih dahulu.", "warn");
+  if (apiKey) localStorage.setItem("lms_gemini_api_key", apiKey);
+
+  const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+  showLoading("Memproses file soal...");
+  if (statusEl) statusEl.innerText = "Membaca file...";
+
+  try {
+    let extractedCount = 0;
+
+    if (isPdf) {
+      if (!window.pdfjsLib) throw new Error("Library PDF.js belum termuat.");
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+      // 1. Coba ekstrak teks terlebih dahulu (gratis tanpa API key untuk PDF format Aiken)
+      let allText = "";
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+        let lastY = null;
+        let line = "";
+        const lines = [];
+        content.items.forEach(item => {
+          const y = Math.round(item.transform[5]);
+          if (lastY !== null && Math.abs(y - lastY) > 4) {
+            if (line.trim()) lines.push(line.trim());
+            line = "";
+          }
+          line += (line ? " " : "") + item.str;
+          lastY = y;
+        });
+        if (line.trim()) lines.push(line.trim());
+        allText += lines.join("\n") + "\n\n";
+      }
+
+      const textParsed = parseAikenLines(allText);
+      if (textParsed.length > 0) {
+        editingUjianSoal.push(...textParsed);
+        extractedCount = textParsed.length;
+      } else {
+        // 2. Jika bukan teks Aiken (misal PDF hasil scan/tabel), render tiap halaman jadi gambar & scan dengan AI
+        if (!apiKey) {
+          hideLoading();
+          if (statusEl) statusEl.innerText = "PDF bukan teks Aiken; masukkan Gemini API Key untuk scan visual.";
+          return showToast("PDF ini perlu Gemini API Key untuk dibaca secara visual.", "warn");
+        }
+        const maxPages = Math.min(pdf.numPages, 10);
+        for (let p = 1; p <= maxPages; p++) {
+          if (statusEl) statusEl.innerText = `Memindai halaman ${p} dari ${maxPages}...`;
+          const page = await pdf.getPage(p);
+          const viewport = page.getViewport({ scale: 1.6 });
+          const canvas = document.createElement("canvas");
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+
+          const b64 = await compressImageToBase64(canvas);
+          const items = await callGeminiVisionForSoal(b64, apiKey);
+          items.forEach((it, idx) => {
+            editingUjianSoal.push({
+              id: `S_${Date.now()}_P${p}_${idx}`,
+              tipe: (it.tipe || "PG").toUpperCase(),
+              pertanyaan: it.pertanyaan || "",
+              opsi: Array.isArray(it.opsi) ? it.opsi : [],
+              kunci: it.kunci || ""
+            });
+            extractedCount++;
+          });
+        }
+      }
+    } else {
+      // File Gambar (JPG/PNG)
+      if (!apiKey) {
+        hideLoading();
+        if (statusEl) statusEl.innerText = "Masukkan Gemini API Key gratis untuk memindai gambar.";
+        return showToast("Masukkan Gemini API Key terlebih dahulu untuk scan gambar.", "warn");
+      }
+      if (statusEl) statusEl.innerText = "Mengompres & memindai gambar dengan AI...";
+      const b64 = await compressImageToBase64(file);
+      const items = await callGeminiVisionForSoal(b64, apiKey);
+      items.forEach((it, idx) => {
+        editingUjianSoal.push({
+          id: `S_${Date.now()}_IMG_${idx}`,
+          tipe: (it.tipe || "PG").toUpperCase(),
+          pertanyaan: it.pertanyaan || "",
+          opsi: Array.isArray(it.opsi) ? it.opsi : [],
+          kunci: it.kunci || ""
+        });
+        extractedCount++;
+      });
+    }
+
+    hideLoading();
+    fileInput.value = "";
+    renderBuilderSoalList();
+    if (statusEl) statusEl.innerText = `Berhasil mengekstrak ${extractedCount} soal.`;
+    if (extractedCount > 0) {
+      showToast(`${extractedCount} soal berhasil diekstrak! Periksa lalu klik 'Simpan Paket Soal'.`, "success");
+    } else {
+      showToast("Tidak ada soal yang terdeteksi dari file tersebut.", "warn");
+    }
+  } catch (err) {
+    hideLoading();
+    if (statusEl) statusEl.innerText = "Gagal: " + err.message;
+    showToast("Gagal memindai soal: " + err.message, "error");
+  }
 }
 
 export function removeBuilderSoal(idx) {
@@ -481,6 +678,7 @@ Object.assign(window, {
   openSoalBuilder,
   addManualSoal,
   importAikenUniversal,
+  scanSoalFromFile,
   removeBuilderSoal,
   saveBuilderSoal,
   renderGuruNilai,
