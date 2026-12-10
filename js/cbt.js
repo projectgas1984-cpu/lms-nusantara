@@ -1,0 +1,258 @@
+import { fsSetDoc, fsUpdateDoc } from "./firebase.js";
+import { getCurrentUser, getCurrentSchool } from "./auth.js";
+import { showLoading, hideLoading, showToast, showView, escapeHtml, renderMathInElementSafe } from "./ui.js";
+
+let activeUjian = null;
+let soalList = [];
+let currentIdx = 0;
+let answers = {};
+let raguMap = {};
+let timerInterval = null;
+let remainingSeconds = 0;
+
+function getStorageKey(ujianId) {
+  const user = getCurrentUser();
+  return `cbt_${user?.uid}_${ujianId}`;
+}
+
+export function stopCBTTimer() {
+  if (timerInterval) {
+    clearInterval(timerInterval);
+    timerInterval = null;
+  }
+}
+
+export function startCBT(ujian) {
+  activeUjian = ujian;
+  let cloned = JSON.parse(JSON.stringify(ujian.soal || []));
+  if (ujian.acak_soal) {
+    cloned = cloned.sort(() => Math.random() - 0.5);
+  }
+  soalList = cloned;
+  currentIdx = 0;
+  answers = {};
+  raguMap = {};
+  remainingSeconds = (Number(ujian.durasi_menit) || 60) * 60;
+
+  const savedRaw = localStorage.getItem(getStorageKey(ujian.id));
+  if (savedRaw) {
+    try {
+      const parsed = JSON.parse(savedRaw);
+      answers = parsed.answers || {};
+      raguMap = parsed.raguMap || {};
+      if (parsed.remainingSeconds > 0) remainingSeconds = parsed.remainingSeconds;
+    } catch (e) {}
+  }
+
+  showView("viewCBT");
+  document.getElementById("cbtTitle").innerText = ujian.judul;
+  document.getElementById("cbtSubtitle").innerText = `${ujian.mapel} • Kelas ${ujian.tingkat}`;
+
+  renderCBTNav();
+  renderCBTQuestion();
+  startTimer();
+}
+
+function saveCBTLocal() {
+  if (!activeUjian) return;
+  localStorage.setItem(
+    getStorageKey(activeUjian.id),
+    JSON.stringify({ answers, raguMap, remainingSeconds })
+  );
+}
+
+function startTimer() {
+  stopCBTTimer();
+  updateTimerDisplay();
+  timerInterval = setInterval(() => {
+    remainingSeconds--;
+    updateTimerDisplay();
+    if (remainingSeconds % 5 === 0) saveCBTLocal();
+    if (remainingSeconds <= 0) {
+      stopCBTTimer();
+      showToast("Waktu ujian habis! Mengirim jawaban otomatis...", "warn");
+      submitCBT(true);
+    }
+  }, 1000);
+}
+
+function updateTimerDisplay() {
+  const el = document.getElementById("cbtTimer");
+  if (!el) return;
+  const mins = Math.floor(Math.max(0, remainingSeconds) / 60);
+  const secs = Math.max(0, remainingSeconds) % 60;
+  el.innerText = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function renderCBTNav() {
+  const nav = document.getElementById("cbtNavGrid");
+  if (!nav) return;
+  nav.innerHTML = soalList
+    .map((s, idx) => {
+      const answered = answers[s.id] !== undefined && answers[s.id] !== "" && (!Array.isArray(answers[s.id]) || answers[s.id].length > 0);
+      const isCurrent = idx === currentIdx;
+      const isRagu = raguMap[s.id];
+
+      let cls = "bg-white text-slate-700 border-slate-200";
+      if (isRagu) cls = "bg-amber-400 text-white border-amber-500";
+      else if (answered) cls = "bg-blue-600 text-white border-blue-600";
+      if (isCurrent) cls += " ring-2 ring-offset-1 ring-blue-500";
+
+      return `<button onclick="jumpCBT(${idx})" class="w-9 h-9 rounded-lg border text-xs font-bold transition ${cls}">${idx + 1}</button>`;
+    })
+    .join("");
+}
+
+function renderCBTQuestion() {
+  const s = soalList[currentIdx];
+  if (!s) return;
+
+  document.getElementById("cbtQuestionNum").innerText = `Soal ${currentIdx + 1} dari ${soalList.length}`;
+  const qBox = document.getElementById("cbtQuestionText");
+  qBox.innerHTML = escapeHtml(s.pertanyaan).replace(/\n/g, "<br>");
+  renderMathInElementSafe(qBox);
+
+  const ansBox = document.getElementById("cbtAnswerArea");
+  const curAns = answers[s.id];
+
+  if (s.tipe === "PG") {
+    ansBox.innerHTML = (s.opsi || [])
+      .map((opt, idx) => {
+        const letter = String.fromCharCode(65 + idx);
+        const checked = curAns === letter ? "checked" : "";
+        return `<label class="flex items-start gap-3 p-3.5 rounded-xl border ${checked ? "border-blue-600 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"} cursor-pointer transition">
+          <input type="radio" name="cbtOpt" value="${letter}" ${checked} onchange="setCBTAnswer('${s.id}', '${letter}')" class="mt-0.5 text-blue-600">
+          <span class="text-sm text-slate-800 math-target"><b>${letter}.</b> ${escapeHtml(opt)}</span>
+        </label>`;
+      })
+      .join("");
+  } else if (s.tipe === "PGK") {
+    const arr = Array.isArray(curAns) ? curAns : [];
+    ansBox.innerHTML = `<p class="text-xs text-blue-700 font-semibold mb-2">Pilih satu atau lebih jawaban yang benar:</p>` +
+      (s.opsi || [])
+        .map((opt, idx) => {
+          const letter = String.fromCharCode(65 + idx);
+          const checked = arr.includes(letter) ? "checked" : "";
+          return `<label class="flex items-start gap-3 p-3.5 rounded-xl border ${checked ? "border-blue-600 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"} cursor-pointer transition">
+            <input type="checkbox" value="${letter}" ${checked} onchange="toggleCBTPGK('${s.id}', '${letter}')" class="mt-0.5 text-blue-600 rounded">
+            <span class="text-sm text-slate-800 math-target"><b>${letter}.</b> ${escapeHtml(opt)}</span>
+          </label>`;
+        })
+        .join("");
+  } else {
+    ansBox.innerHTML = `<textarea rows="3" oninput="setCBTAnswer('${s.id}', this.value)" placeholder="Ketik jawaban Anda di sini..." class="w-full rounded-xl border border-slate-300 p-3 text-sm focus:ring-2 focus:ring-blue-500 outline-none">${escapeHtml(curAns || "")}</textarea>`;
+  }
+
+  renderMathInElementSafe(ansBox);
+  document.getElementById("cbtBtnPrev").disabled = currentIdx === 0;
+  document.getElementById("cbtBtnNext").classList.toggle("hidden", currentIdx === soalList.length - 1);
+  document.getElementById("cbtBtnFinish").classList.toggle("hidden", currentIdx !== soalList.length - 1);
+}
+
+export function setCBTAnswer(soalId, val) {
+  answers[soalId] = val;
+  saveCBTLocal();
+  renderCBTNav();
+}
+
+export function toggleCBTPGK(soalId, letter) {
+  const arr = Array.isArray(answers[soalId]) ? [...answers[soalId]] : [];
+  const idx = arr.indexOf(letter);
+  if (idx >= 0) arr.splice(idx, 1);
+  else arr.push(letter);
+  answers[soalId] = arr.sort();
+  saveCBTLocal();
+  renderCBTNav();
+}
+
+export function toggleCBTRagu() {
+  const s = soalList[currentIdx];
+  if (!s) return;
+  raguMap[s.id] = !raguMap[s.id];
+  saveCBTLocal();
+  renderCBTNav();
+}
+
+export function jumpCBT(idx) {
+  currentIdx = idx;
+  renderCBTNav();
+  renderCBTQuestion();
+}
+
+export function prevCBT() {
+  if (currentIdx > 0) jumpCBT(currentIdx - 1);
+}
+
+export function nextCBT() {
+  if (currentIdx < soalList.length - 1) jumpCBT(currentIdx + 1);
+}
+
+export async function submitCBT(auto = false) {
+  if (!auto && !confirm("Yakin ingin mengakhiri ujian dan mengirim jawaban?")) return;
+
+  stopCBTTimer();
+  const user = getCurrentUser();
+  const school = getCurrentSchool();
+
+  let benar = 0;
+  let gradable = 0;
+
+  soalList.forEach(s => {
+    const ans = answers[s.id];
+    if (s.tipe === "PG" || s.tipe === "ISIAN") {
+      gradable++;
+      if (String(ans || "").trim().toUpperCase() === String(s.kunci || "").trim().toUpperCase()) {
+        benar++;
+      }
+    } else if (s.tipe === "PGK") {
+      gradable++;
+      const a = Array.isArray(ans) ? [...ans].sort().join(",") : "";
+      const k = Array.isArray(s.kunci) ? [...s.kunci].sort().join(",") : String(s.kunci || "");
+      if (a && a === k) benar++;
+    }
+  });
+
+  const skor = gradable > 0 ? Math.round((benar / gradable) * 100) : 0;
+
+  showLoading("Menyimpan hasil ujian...");
+  try {
+    await fsSetDoc("nilai_ujian", `${user.uid}_${activeUjian.id}`, {
+      school_id: school.school_id,
+      ujian_id: activeUjian.id,
+      ujian_judul: activeUjian.judul,
+      mapel: activeUjian.mapel,
+      tingkat: String(user.tingkat),
+      rombel: user.rombel || "",
+      siswa_uid: user.uid,
+      nisn: user.nisn || "",
+      siswa_nama: user.nama,
+      skor,
+      jawaban: answers,
+      submitted_at: new Date().toISOString()
+    });
+
+    const newStars = Number(user.total_bintang || 0) + (skor >= 75 ? 3 : 1);
+    await fsUpdateDoc("users", user.uid, { total_bintang: newStars });
+    user.total_bintang = newStars;
+
+    localStorage.removeItem(getStorageKey(activeUjian.id));
+    hideLoading();
+    showToast(`Ujian selesai! Nilai Anda: ${skor}`, "success");
+    await window.loadSiswaDashboard();
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal mengirim jawaban: " + err.message, "error");
+  }
+}
+
+Object.assign(window, {
+  stopCBTTimer,
+  startCBT,
+  setCBTAnswer,
+  toggleCBTPGK,
+  toggleCBTRagu,
+  jumpCBT,
+  prevCBT,
+  nextCBT,
+  submitCBT
+});

@@ -1,0 +1,488 @@
+import {
+  fsQuery,
+  fsSetDoc,
+  fsUpdateDoc,
+  fsDeleteDoc
+} from "./firebase.js";
+import { getCurrentUser, getCurrentSchool } from "./auth.js";
+import { getTingkatList, getJenjangLabel } from "./presets.js";
+import { showLoading, hideLoading, showToast, showView, escapeHtml, renderMathInElementSafe, openModal, closeModal } from "./ui.js";
+
+let guruMapel = [];
+let guruMateri = [];
+let guruUjian = [];
+let guruNilai = [];
+let editingUjianSoal = [];
+
+export async function loadGuruDashboard() {
+  const user = getCurrentUser();
+  const school = getCurrentSchool();
+  if (!user || !school) return;
+
+  showView("viewGuru");
+  document.getElementById("guruSchoolName").innerText = `${school.nama} (${getJenjangLabel(school.jenjang)})`;
+  document.getElementById("guruUserName").innerText = user.nama;
+
+  populateGuruTingkatSelects(school.jenjang);
+  await refreshGuruData();
+}
+
+function populateGuruTingkatSelects(jenjang) {
+  const tingkatList = getTingkatList(jenjang);
+  const options = tingkatList.map(t => `<option value="${t}">Kelas ${t}</option>`).join("");
+  ["guruMatTingkat", "guruUjTingkat"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = options;
+  });
+}
+
+export async function refreshGuruData() {
+  const school = getCurrentSchool();
+  if (!school) return;
+
+  showLoading("Memuat data pengajaran...");
+  try {
+    const [mapel, materi, ujian, nilai] = await Promise.all([
+      fsQuery("master_mapel", [["school_id", "==", school.school_id]], 200),
+      fsQuery("materi", [["school_id", "==", school.school_id]], 300),
+      fsQuery("ujian", [["school_id", "==", school.school_id]], 200),
+      fsQuery("nilai_ujian", [["school_id", "==", school.school_id]], 500)
+    ]);
+
+    guruMapel = mapel;
+    guruMateri = materi;
+    guruUjian = ujian;
+    guruNilai = nilai;
+
+    populateGuruMapelSelects(mapel);
+    renderGuruMateri(materi);
+    renderGuruUjian(ujian);
+    renderGuruNilai(nilai);
+    hideLoading();
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal memuat data guru: " + err.message, "error");
+  }
+}
+
+function populateGuruMapelSelects(mapelList) {
+  const opts = mapelList.length
+    ? mapelList.map(m => `<option value="${escapeHtml(m.nama)}">${escapeHtml(m.nama)}</option>`).join("")
+    : `<option value="Umum">Umum</option>`;
+  ["guruMatMapel", "guruUjMapel"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = opts;
+  });
+
+  const filterEl = document.getElementById("guruFilterUjianNilai");
+  if (filterEl) {
+    filterEl.innerHTML = `<option value="">Semua Ujian</option>` +
+      guruUjian.map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.judul)}</option>`).join("");
+  }
+}
+
+export function switchGuruTab(tab) {
+  const tabs = ["MATERI", "UJIAN", "NILAI"];
+  tabs.forEach(t => {
+    const panel = document.getElementById(`guruTab${t}`);
+    const btn = document.getElementById(`guruBtn${t}`);
+    const active = t === tab;
+    if (panel) panel.classList.toggle("hidden", !active);
+    if (btn) {
+      btn.className = active
+        ? "px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap"
+        : "px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:bg-blue-50 border border-slate-200 whitespace-nowrap";
+    }
+  });
+}
+
+// ================= MATERI =================
+function renderGuruMateri(list) {
+  const box = document.getElementById("guruMateriList");
+  if (!box) return;
+  if (list.length === 0) {
+    box.innerHTML = `<div class="col-span-full py-8 text-center text-slate-400 text-sm">Belum ada materi pembelajaran.</div>`;
+    return;
+  }
+  box.innerHTML = list
+    .map(
+      m => `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between gap-3">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold">Kelas ${escapeHtml(m.tingkat)} • ${escapeHtml(m.mapel)}</span>
+            <button onclick="deleteGuruMateri('${escapeHtml(m.id)}')" class="text-xs text-rose-600 hover:underline font-semibold">Hapus</button>
+          </div>
+          <h4 class="font-bold text-slate-900 text-sm">${escapeHtml(m.judul)}</h4>
+          <p class="text-xs text-slate-600 mt-1 line-clamp-3">${escapeHtml(m.ringkasan || "")}</p>
+        </div>
+        <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100 text-xs">
+          ${m.video_url ? `<a href="${escapeHtml(m.video_url)}" target="_blank" class="text-blue-600 font-semibold hover:underline">Video Materi</a>` : ""}
+          ${m.file_url ? `<a href="${escapeHtml(m.file_url)}" target="_blank" class="text-sky-600 font-semibold hover:underline">Dokumen/PDF</a>` : ""}
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+export async function saveGuruMateri(e) {
+  e.preventDefault();
+  const user = getCurrentUser();
+  const school = getCurrentSchool();
+
+  const judul = document.getElementById("guruMatJudul").value.trim();
+  const mapel = document.getElementById("guruMatMapel").value;
+  const tingkat = document.getElementById("guruMatTingkat").value;
+  const ringkasan = document.getElementById("guruMatRingkasan").value.trim();
+  const video_url = document.getElementById("guruMatVideo").value.trim();
+  const file_url = document.getElementById("guruMatFile").value.trim();
+
+  if (!judul) return showToast("Judul materi wajib diisi.", "error");
+
+  const id = `${school.school_id}_MAT_${Date.now()}`;
+  showLoading("Menyimpan materi...");
+  try {
+    await fsSetDoc("materi", id, {
+      id,
+      school_id: school.school_id,
+      judul,
+      mapel,
+      tingkat: String(tingkat),
+      ringkasan,
+      video_url,
+      file_url,
+      guru_uid: user.uid,
+      guru_nama: user.nama,
+      created_at: new Date().toISOString()
+    });
+    document.getElementById("formGuruMateri").reset();
+    await refreshGuruData();
+    showToast("Materi berhasil diterbitkan.", "success");
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal menyimpan materi: " + err.message, "error");
+  }
+}
+
+export async function deleteGuruMateri(id) {
+  if (!confirm("Hapus materi ini?")) return;
+  showLoading("Menghapus...");
+  try {
+    await fsDeleteDoc("materi", id);
+    await refreshGuruData();
+    showToast("Materi dihapus.", "success");
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal menghapus: " + err.message, "error");
+  }
+}
+
+// ================= UJIAN & BANK SOAL =================
+function renderGuruUjian(list) {
+  const box = document.getElementById("guruUjianList");
+  if (!box) return;
+  if (list.length === 0) {
+    box.innerHTML = `<div class="col-span-full py-8 text-center text-slate-400 text-sm">Belum ada paket ujian CBT.</div>`;
+    return;
+  }
+  box.innerHTML = list
+    .map(u => {
+      const soalCount = (u.soal || []).length;
+      return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between gap-3">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold">Kelas ${escapeHtml(u.tingkat)} • ${escapeHtml(u.mapel)}</span>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${u.aktif ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}">
+              ${u.aktif ? "AKTIF" : "DRAFT"}
+            </span>
+          </div>
+          <h4 class="font-bold text-slate-900 text-sm">${escapeHtml(u.judul)}</h4>
+          <p class="text-xs text-slate-500 mt-1">${soalCount} soal • ${u.durasi_menit || 60} menit ${u.token ? `• Token: <b class="text-blue-700">${escapeHtml(u.token)}</b>` : ""}</p>
+        </div>
+        <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+          <button onclick="openSoalBuilder('${escapeHtml(u.id)}')" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700">Kelola Soal (${soalCount})</button>
+          <button onclick="toggleUjianAktif('${escapeHtml(u.id)}', ${!u.aktif})" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200">
+            ${u.aktif ? "Tutup" : "Aktifkan"}
+          </button>
+          <button onclick="deleteGuruUjian('${escapeHtml(u.id)}')" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-600 text-xs font-semibold hover:bg-rose-100">Hapus</button>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+export async function saveGuruUjian(e) {
+  e.preventDefault();
+  const user = getCurrentUser();
+  const school = getCurrentSchool();
+
+  const judul = document.getElementById("guruUjJudul").value.trim();
+  const mapel = document.getElementById("guruUjMapel").value;
+  const tingkat = document.getElementById("guruUjTingkat").value;
+  const durasi = Number(document.getElementById("guruUjDurasi").value || 60);
+  const token = document.getElementById("guruUjToken").value.trim().toUpperCase();
+  const acak = document.getElementById("guruUjAcak").checked;
+
+  if (!judul) return showToast("Judul ujian wajib diisi.", "error");
+
+  const id = `${school.school_id}_UJ_${Date.now()}`;
+  showLoading("Membuat paket ujian...");
+  try {
+    await fsSetDoc("ujian", id, {
+      id,
+      school_id: school.school_id,
+      judul,
+      mapel,
+      tingkat: String(tingkat),
+      durasi_menit: durasi,
+      token,
+      acak_soal: acak,
+      aktif: false,
+      soal: [],
+      guru_uid: user.uid,
+      guru_nama: user.nama,
+      created_at: new Date().toISOString()
+    });
+    document.getElementById("formGuruUjian").reset();
+    await refreshGuruData();
+    showToast("Paket ujian dibuat. Silakan klik 'Kelola Soal'.", "success");
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal membuat ujian: " + err.message, "error");
+  }
+}
+
+export async function toggleUjianAktif(ujianId, aktif) {
+  showLoading("Memperbarui status ujian...");
+  try {
+    await fsUpdateDoc("ujian", ujianId, { aktif });
+    await refreshGuruData();
+    showToast(aktif ? "Ujian diaktifkan untuk siswa." : "Ujian ditutup.", "success");
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal memperbarui: " + err.message, "error");
+  }
+}
+
+export async function deleteGuruUjian(ujianId) {
+  if (!confirm("Hapus paket ujian beserta seluruh soalnya?")) return;
+  showLoading("Menghapus ujian...");
+  try {
+    await fsDeleteDoc("ujian", ujianId);
+    await refreshGuruData();
+    showToast("Paket ujian dihapus.", "success");
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal menghapus: " + err.message, "error");
+  }
+}
+
+// ================= SOAL BUILDER & PARSER AIKEN UNIVERSAL =================
+export function openSoalBuilder(ujianId) {
+  const ujian = guruUjian.find(u => u.id === ujianId);
+  if (!ujian) return;
+  document.getElementById("builderUjianId").value = ujianId;
+  document.getElementById("builderUjianTitle").innerText = `${ujian.judul} (Kelas ${ujian.tingkat} • ${ujian.mapel})`;
+  editingUjianSoal = JSON.parse(JSON.stringify(ujian.soal || []));
+  renderBuilderSoalList();
+  openModal("modalSoalBuilder");
+}
+
+function renderBuilderSoalList() {
+  const box = document.getElementById("builderSoalList");
+  if (!box) return;
+  if (editingUjianSoal.length === 0) {
+    box.innerHTML = `<p class="text-sm text-slate-400 text-center py-6">Belum ada soal. Tambahkan manual atau gunakan Import Format Teks (Aiken).</p>`;
+    return;
+  }
+  box.innerHTML = editingUjianSoal
+    .map(
+      (s, idx) => `<div class="p-3 rounded-xl border border-slate-200 bg-slate-50/70">
+        <div class="flex items-center justify-between mb-1">
+          <span class="text-xs font-bold text-blue-700">#${idx + 1} • ${escapeHtml(s.tipe || "PG")}</span>
+          <button onclick="removeBuilderSoal(${idx})" class="text-xs text-rose-600 hover:underline font-semibold">Hapus</button>
+        </div>
+        <div class="text-sm text-slate-800 math-target">${escapeHtml(s.pertanyaan)}</div>
+        ${
+          s.opsi && s.opsi.length
+            ? `<ul class="mt-1.5 text-xs text-slate-600 space-y-0.5">${s.opsi
+                .map((o, i) => `<li><b>${String.fromCharCode(65 + i)}.</b> ${escapeHtml(o)}</li>`)
+                .join("")}</ul>`
+            : ""
+        }
+        <div class="mt-1.5 text-xs font-semibold text-emerald-700">Kunci: ${escapeHtml(Array.isArray(s.kunci) ? s.kunci.join(", ") : s.kunci || "-")}</div>
+      </div>`
+    )
+    .join("");
+  renderMathInElementSafe(box);
+}
+
+export function addManualSoal() {
+  const tipe = document.getElementById("soalTipe").value;
+  const pertanyaan = document.getElementById("soalTanya").value.trim();
+  const opsiRaw = document.getElementById("soalOpsi").value.trim();
+  const kunciRaw = document.getElementById("soalKunci").value.trim();
+
+  if (!pertanyaan) return showToast("Teks pertanyaan wajib diisi.", "error");
+
+  const opsi = tipe === "PG" || tipe === "PGK"
+    ? opsiRaw.split(/\r?\n/).map(o => o.trim()).filter(Boolean)
+    : [];
+
+  if ((tipe === "PG" || tipe === "PGK") && opsi.length < 2) {
+    return showToast("Soal pilihan ganda minimal memiliki 2 opsi (1 baris per opsi).", "error");
+  }
+
+  const kunci = tipe === "PGK"
+    ? kunciRaw.toUpperCase().split(/[,\s]+/).filter(Boolean)
+    : kunciRaw.toUpperCase();
+
+  editingUjianSoal.push({
+    id: `S_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    tipe,
+    pertanyaan,
+    opsi,
+    kunci
+  });
+
+  document.getElementById("soalTanya").value = "";
+  document.getElementById("soalOpsi").value = "";
+  document.getElementById("soalKunci").value = "";
+  renderBuilderSoalList();
+  showToast("Soal ditambahkan ke daftar (jangan lupa klik Simpan Paket Soal).", "info");
+}
+
+export function importAikenUniversal() {
+  const raw = document.getElementById("soalImportAiken").value.trim();
+  if (!raw) return showToast("Tempel teks soal format Aiken terlebih dahulu.", "warn");
+
+  const blocks = raw.split(/\n\s*\n/);
+  let added = 0;
+
+  blocks.forEach(block => {
+    const lines = block.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (lines.length < 2) return;
+
+    let tipe = "PG";
+    let kunci = "";
+    const opsi = [];
+    const tanyaLines = [];
+
+    lines.forEach(line => {
+      if (/^TIPE\s*:/i.test(line)) {
+        tipe = line.split(":")[1].trim().toUpperCase();
+      } else if (/^(ANSWER|KUNCI)\s*:/i.test(line)) {
+        kunci = line.split(":")[1].trim().toUpperCase();
+      } else if (/^[A-E][\.\)]\s+/.test(line)) {
+        opsi.push(line.replace(/^[A-E][\.\)]\s+/, "").trim());
+      } else {
+        tanyaLines.push(line);
+      }
+    });
+
+    if (tanyaLines.length > 0 && (opsi.length >= 2 || tipe === "ISIAN" || tipe === "ESSAY")) {
+      editingUjianSoal.push({
+        id: `S_${Date.now()}_${added}`,
+        tipe,
+        pertanyaan: tanyaLines.join("\n"),
+        opsi,
+        kunci: tipe === "PGK" ? kunci.split(/[,\s]+/).filter(Boolean) : kunci
+      });
+      added++;
+    }
+  });
+
+  if (added === 0) {
+    return showToast("Format tidak dikenali. Gunakan format Aiken standar (Opsi A. B. C. D. dan ANSWER:/KUNCI:).", "error");
+  }
+  document.getElementById("soalImportAiken").value = "";
+  renderBuilderSoalList();
+  showToast(`${added} soal berhasil diimpor. Klik 'Simpan Paket Soal' untuk menyimpan.`, "success");
+}
+
+export function removeBuilderSoal(idx) {
+  editingUjianSoal.splice(idx, 1);
+  renderBuilderSoalList();
+}
+
+export async function saveBuilderSoal() {
+  const ujianId = document.getElementById("builderUjianId").value;
+  if (!ujianId) return;
+  showLoading("Menyimpan seluruh soal...");
+  try {
+    await fsUpdateDoc("ujian", ujianId, { soal: editingUjianSoal });
+    closeModal("modalSoalBuilder");
+    await refreshGuruData();
+    showToast(`Berhasil menyimpan ${editingUjianSoal.length} soal.`, "success");
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal menyimpan soal: " + err.message, "error");
+  }
+}
+
+// ================= REKAP NILAI & EXPORT CSV =================
+export function renderGuruNilai(list = guruNilai) {
+  const tbody = document.getElementById("guruNilaiTable");
+  if (!tbody) return;
+
+  const filterUjian = document.getElementById("guruFilterUjianNilai")?.value || "";
+  const filtered = filterUjian ? list.filter(n => n.ujian_id === filterUjian) : list;
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400 text-sm">Belum ada data nilai siswa.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered
+    .map(
+      n => `<tr class="border-b border-slate-100 hover:bg-blue-50/40">
+        <td class="py-2.5 px-3 text-sm font-semibold text-slate-800">${escapeHtml(n.siswa_nama)}</td>
+        <td class="py-2.5 px-3 text-xs text-slate-600">Kelas ${escapeHtml(n.tingkat)} ${escapeHtml(n.rombel || "")}</td>
+        <td class="py-2.5 px-3 text-xs text-slate-700">${escapeHtml(n.ujian_judul)}</td>
+        <td class="py-2.5 px-3 text-sm font-extrabold text-blue-700">${Number(n.skor || 0)}</td>
+        <td class="py-2.5 px-3 text-xs text-slate-500">${new Date(n.submitted_at).toLocaleString("id-ID")}</td>
+      </tr>`
+    )
+    .join("");
+}
+
+export function exportGuruNilaiCSV() {
+  const filterUjian = document.getElementById("guruFilterUjianNilai")?.value || "";
+  const rows = filterUjian ? guruNilai.filter(n => n.ujian_id === filterUjian) : guruNilai;
+  if (rows.length === 0) return showToast("Tidak ada nilai untuk diekspor.", "warn");
+
+  const header = ["NISN", "Nama Siswa", "Kelas", "Rombel", "Ujian", "Mapel", "Nilai", "Waktu Selesai"];
+  const csvLines = [
+    header.join(","),
+    ...rows.map(r =>
+      [r.nisn, r.siswa_nama, r.tingkat, r.rombel || "", r.ujian_judul, r.mapel, r.skor, r.submitted_at]
+        .map(v => `"${String(v || "").replace(/"/g, '""')}"`)
+        .join(",")
+    )
+  ];
+
+  const blob = new Blob([csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `rekap-nilai-${getCurrentSchool().school_id}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+Object.assign(window, {
+  loadGuruDashboard,
+  refreshGuruData,
+  switchGuruTab,
+  saveGuruMateri,
+  deleteGuruMateri,
+  saveGuruUjian,
+  toggleUjianAktif,
+  deleteGuruUjian,
+  openSoalBuilder,
+  addManualSoal,
+  importAikenUniversal,
+  removeBuilderSoal,
+  saveBuilderSoal,
+  renderGuruNilai,
+  exportGuruNilaiCSV
+});
