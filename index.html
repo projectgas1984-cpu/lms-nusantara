@@ -418,12 +418,15 @@
             <h4 class="font-bold text-xs text-blue-700 uppercase">Tambah Soal Manual (Mendukung LaTeX $...$)</h4>
             <select id="soalTipe" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
               <option value="PG">Pilihan Ganda (PG)</option>
-              <option value="PGK">Pilihan Ganda Kompleks (Centang Banyak)</option>
+              <option value="PGK">Pilihan Ganda Kompleks (PGK / Centang Banyak)</option>
+              <option value="BENAR_SALAH">Benar / Salah</option>
+              <option value="MENJODOHKAN">Menjodohkan (Pasangan kiri = kanan)</option>
+              <option value="MENGURUTKAN">Mengurutkan (1 baris per urutan benar)</option>
               <option value="ISIAN">Isian Singkat</option>
               <option value="ESSAY">Uraian / Essay</option>
             </select>
             <textarea id="soalTanya" rows="2" placeholder="Pertanyaan... (contoh: Hitung $\frac{1}{2} + \frac{1}{4}$)" class="w-full rounded-xl border border-slate-300 p-2.5 text-xs"></textarea>
-            <textarea id="soalOpsi" rows="3" placeholder="Opsi jawaban (1 baris per opsi untuk PG/PGK)" class="w-full rounded-xl border border-slate-300 p-2.5 text-xs"></textarea>
+            <textarea id="soalOpsi" rows="3" placeholder="Opsi PG/PGK, atau pasangan (kiri = kanan), atau urutan benar (1 baris per item)" class="w-full rounded-xl border border-slate-300 p-2.5 text-xs"></textarea>
             <input id="soalKunci" type="text" placeholder="Kunci (misal: A atau A,C atau teks isian)" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
             <button onclick="addManualSoal()" class="w-full py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">+ Tambah ke Daftar</button>
           </div>
