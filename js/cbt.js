@@ -89,7 +89,8 @@ function renderCBTNav() {
   if (!nav) return;
   nav.innerHTML = soalList
     .map((s, idx) => {
-      const answered = answers[s.id] !== undefined && answers[s.id] !== "" && (!Array.isArray(answers[s.id]) || answers[s.id].length > 0);
+      const val = answers[s.id];
+      const answered = val !== undefined && val !== "" && (!Array.isArray(val) || val.length > 0) && (typeof val !== "object" || Object.keys(val).length > 0);
       const isCurrent = idx === currentIdx;
       const isRagu = raguMap[s.id];
 
@@ -126,7 +127,7 @@ function renderCBTQuestion() {
         </label>`;
       })
       .join("");
-  } else if (s.tipe === "PGK") {
+  } else if (s.tipe === "PGK" || s.tipe === "PGK_MCMA") {
     const arr = Array.isArray(curAns) ? curAns : [];
     ansBox.innerHTML = `<p class="text-xs text-blue-700 font-semibold mb-2">Pilih satu atau lebih jawaban yang benar:</p>` +
       (s.opsi || [])
@@ -137,6 +138,22 @@ function renderCBTQuestion() {
             <input type="checkbox" value="${letter}" ${checked} onchange="toggleCBTPGK('${s.id}', '${letter}')" class="mt-0.5 text-blue-600 rounded">
             <span class="text-sm text-slate-800 math-target"><b>${letter}.</b> ${escapeHtml(opt)}</span>
           </label>`;
+        })
+        .join("");
+  } else if (s.tipe === "MENJODOHKAN" && Array.isArray(s.pasangan)) {
+    const mapAns = curAns && typeof curAns === "object" ? curAns : {};
+    const kananList = [...s.pasangan.map(p => p.kanan)].sort();
+    ansBox.innerHTML = `<p class="text-xs text-blue-700 font-semibold mb-2">Pasangkan setiap pernyataan dengan jawaban yang sesuai:</p>` +
+      s.pasangan
+        .map((p, idx) => {
+          const selected = mapAns[idx] || "";
+          return `<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl border border-slate-200 bg-white">
+            <span class="text-sm text-slate-800 font-medium">${escapeHtml(p.kiri)}</span>
+            <select onchange="setCBTMatch('${s.id}', ${idx}, this.value)" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-blue-800 bg-blue-50/50">
+              <option value="">-- Pilih Pasangan --</option>
+              ${kananList.map(k => `<option value="${escapeHtml(k)}" ${selected === k ? "selected" : ""}>${escapeHtml(k)}</option>`).join("")}
+            </select>
+          </div>`;
         })
         .join("");
   } else {
@@ -151,6 +168,14 @@ function renderCBTQuestion() {
 
 export function setCBTAnswer(soalId, val) {
   answers[soalId] = val;
+  saveCBTLocal();
+  renderCBTNav();
+}
+
+export function setCBTMatch(soalId, idx, val) {
+  const obj = answers[soalId] && typeof answers[soalId] === "object" ? { ...answers[soalId] } : {};
+  obj[idx] = val;
+  answers[soalId] = obj;
   saveCBTLocal();
   renderCBTNav();
 }
@@ -204,11 +229,16 @@ export async function submitCBT(auto = false) {
       if (String(ans || "").trim().toUpperCase() === String(s.kunci || "").trim().toUpperCase()) {
         benar++;
       }
-    } else if (s.tipe === "PGK") {
+    } else if (s.tipe === "PGK" || s.tipe === "PGK_MCMA") {
       gradable++;
       const a = Array.isArray(ans) ? [...ans].sort().join(",") : "";
       const k = Array.isArray(s.kunci) ? [...s.kunci].sort().join(",") : String(s.kunci || "");
       if (a && a === k) benar++;
+    } else if (s.tipe === "MENJODOHKAN" && Array.isArray(s.pasangan)) {
+      gradable++;
+      const obj = ans && typeof ans === "object" ? ans : {};
+      const allMatch = s.pasangan.every((p, idx) => obj[idx] === p.kanan);
+      if (allMatch) benar++;
     }
   });
 
@@ -249,6 +279,7 @@ Object.assign(window, {
   stopCBTTimer,
   startCBT,
   setCBTAnswer,
+  setCBTMatch,
   toggleCBTPGK,
   toggleCBTRagu,
   jumpCBT,

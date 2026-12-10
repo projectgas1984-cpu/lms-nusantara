@@ -302,23 +302,32 @@ function renderBuilderSoalList() {
     return;
   }
   box.innerHTML = editingUjianSoal
-    .map(
-      (s, idx) => `<div class="p-3 rounded-xl border border-slate-200 bg-slate-50/70">
+    .map((s, idx) => {
+      let extraHtml = "";
+      if (s.opsi && s.opsi.length) {
+        extraHtml += `<ul class="mt-1.5 text-xs text-slate-600 space-y-0.5">${s.opsi
+          .map((o, i) => `<li><b>${String.fromCharCode(65 + i)}.</b> ${escapeHtml(o)}</li>`)
+          .join("")}</ul>`;
+      }
+      if (s.pasangan && s.pasangan.length) {
+        extraHtml += `<div class="mt-1.5 text-xs text-slate-600 space-y-0.5">${s.pasangan
+          .map(p => `<div>• ${escapeHtml(p.kiri)} &rarr; <b>${escapeHtml(p.kanan)}</b></div>`)
+          .join("")}</div>`;
+      }
+      return `<div class="p-3 rounded-xl border border-slate-200 bg-slate-50/70">
         <div class="flex items-center justify-between mb-1">
           <span class="text-xs font-bold text-blue-700">#${idx + 1} • ${escapeHtml(s.tipe || "PG")}</span>
           <button onclick="removeBuilderSoal(${idx})" class="text-xs text-rose-600 hover:underline font-semibold">Hapus</button>
         </div>
         <div class="text-sm text-slate-800 math-target">${escapeHtml(s.pertanyaan)}</div>
+        ${extraHtml}
         ${
-          s.opsi && s.opsi.length
-            ? `<ul class="mt-1.5 text-xs text-slate-600 space-y-0.5">${s.opsi
-                .map((o, i) => `<li><b>${String.fromCharCode(65 + i)}.</b> ${escapeHtml(o)}</li>`)
-                .join("")}</ul>`
+          s.tipe !== "MENJODOHKAN"
+            ? `<div class="mt-1.5 text-xs font-semibold text-emerald-700">Kunci: ${escapeHtml(Array.isArray(s.kunci) ? s.kunci.join(", ") : s.kunci || "-")}</div>`
             : ""
         }
-        <div class="mt-1.5 text-xs font-semibold text-emerald-700">Kunci: ${escapeHtml(Array.isArray(s.kunci) ? s.kunci.join(", ") : s.kunci || "-")}</div>
-      </div>`
-    )
+      </div>`;
+    })
     .join("");
   renderMathInElementSafe(box);
 }
@@ -358,41 +367,109 @@ export function addManualSoal() {
   showToast("Soal ditambahkan ke daftar (jangan lupa klik Simpan Paket Soal).", "info");
 }
 
-function parseAikenLines(rawText) {
-  const blocks = rawText.split(/\n\s*\n/);
+function toSuperscript(str) {
+  const map = {
+    "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
+    "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
+    "+": "⁺", "-": "⁻", "=": "⁼", "(": "⁽", ")": "⁾", "n": "ⁿ", "m": "ᵐ"
+  };
+  return String(str).split("").map(c => map[c] || c).join("");
+}
+
+function parseSmartSoalLines(rawText) {
+  const rawLines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const cleanLines = rawLines.filter(
+    l => !/^Page\s+\d+\s+of\s+\d+$/i.test(l) && !/•\s*Page\s+\d+\s+of\s+\d+$/i.test(l)
+  );
+
+  // Deteksi apakah menggunakan penomoran "1. ", "2. "
+  const hasNumbered = cleanLines.some(l => /^\d+\.\s+/.test(l));
+  const chunks = [];
+
+  if (hasNumbered) {
+    let current = [];
+    let started = false;
+    cleanLines.forEach(line => {
+      if (/^\d+\.\s+/.test(line)) {
+        if (current.length > 0) chunks.push(current);
+        current = [line.replace(/^\d+\.\s+/, "").trim()];
+        started = true;
+      } else if (started) {
+        current.push(line);
+      }
+    });
+    if (current.length > 0) chunks.push(current);
+  } else {
+    rawText.split(/\n\s*\n/).forEach(b => {
+      const ls = b.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (ls.length > 0) chunks.push(ls);
+    });
+  }
+
   const parsed = [];
-
-  blocks.forEach((block, bIdx) => {
-    const lines = block.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    if (lines.length < 2) return;
-
+  chunks.forEach((lines, bIdx) => {
     let tipe = "PG";
     let kunci = "";
+    let pembahasan = "";
+    const pasangan = [];
     const opsi = [];
     const tanyaLines = [];
+    let mode = "TANYA"; // TANYA | OPSI | PEMBAHASAN
 
     lines.forEach(line => {
       if (/^TIPE\s*:/i.test(line)) {
-        tipe = line.split(":")[1].trim().toUpperCase();
+        const t = line.split(":")[1].trim().toUpperCase();
+        tipe = t === "PGK_MCMA" ? "PGK" : t;
+        mode = "META";
       } else if (/^(ANSWER|KUNCI)\s*:/i.test(line)) {
         kunci = line.split(":")[1].trim().toUpperCase();
+        mode = "META";
+      } else if (/^PASANGAN\s*:/i.test(line)) {
+        const rawPairs = line.replace(/^PASANGAN\s*:/i, "").trim();
+        rawPairs.split("|").forEach(pair => {
+          const eqIdx = pair.lastIndexOf("=");
+          if (eqIdx > 0) {
+            pasangan.push({
+              kiri: pair.slice(0, eqIdx).trim(),
+              kanan: pair.slice(eqIdx + 1).trim()
+            });
+          }
+        });
+        mode = "META";
+      } else if (/^PEMBAHASAN\s*:/i.test(line)) {
+        pembahasan = line.replace(/^PEMBAHASAN\s*:/i, "").trim();
+        mode = "PEMBAHASAN";
       } else if (/^[A-E][\.\)]\s+/.test(line)) {
         opsi.push(line.replace(/^[A-E][\.\)]\s+/, "").trim());
+        mode = "OPSI";
       } else {
-        tanyaLines.push(line);
+        if (mode === "PEMBAHASAN") {
+          pembahasan += " " + line;
+        } else if (mode === "OPSI" && opsi.length > 0) {
+          opsi[opsi.length - 1] += " " + line;
+        } else {
+          tanyaLines.push(line);
+        }
       }
     });
 
-    if (tanyaLines.length > 0 && (opsi.length >= 2 || tipe === "ISIAN" || tipe === "ESSAY")) {
+    const isValid =
+      tanyaLines.length > 0 &&
+      (opsi.length >= 2 || (tipe === "MENJODOHKAN" && pasangan.length > 0) || tipe === "ISIAN" || tipe === "ESSAY");
+
+    if (isValid) {
       parsed.push({
         id: `S_${Date.now()}_${bIdx}_${Math.random().toString(36).slice(2, 5)}`,
         tipe,
         pertanyaan: tanyaLines.join("\n"),
         opsi,
+        pasangan,
+        pembahasan: pembahasan.trim(),
         kunci: tipe === "PGK" ? kunci.split(/[,\s]+/).filter(Boolean) : kunci
       });
     }
   });
+
   return parsed;
 }
 
@@ -400,7 +477,7 @@ export function importAikenUniversal() {
   const raw = document.getElementById("soalImportAiken").value.trim();
   if (!raw) return showToast("Tempel teks soal format Aiken terlebih dahulu.", "warn");
 
-  const parsed = parseAikenLines(raw);
+  const parsed = parseSmartSoalLines(raw);
   if (parsed.length === 0) {
     return showToast("Format tidak dikenali. Gunakan format Aiken standar (Opsi A. B. C. D. dan ANSWER:/KUNCI:).", "error");
   }
@@ -477,6 +554,49 @@ Abaikan header sekolah, nomor halaman, atau instruksi umum.`;
   return Array.isArray(arr) ? arr : [];
 }
 
+async function extractCleanLinesFromPdfPage(page) {
+  const content = await page.getTextContent();
+  const items = content.items
+    .filter(it => it.str && it.str.trim() !== "")
+    .map(it => ({
+      str: it.str,
+      x: it.transform[4],
+      y: it.transform[5],
+      h: Math.abs(it.transform[3]) || it.height || 10
+    }));
+
+  // Urutkan dari atas ke bawah (y terbesar), lalu kiri ke kanan
+  items.sort((a, b) => (Math.abs(b.y - a.y) > 6 ? b.y - a.y : a.x - b.x));
+
+  const lines = [];
+  let curLine = null;
+
+  items.forEach(it => {
+    if (!curLine) {
+      curLine = { y: it.y, baseH: it.h, text: it.str };
+      return;
+    }
+    const dy = it.y - curLine.y;
+    const isSameRow = Math.abs(dy) <= 6.5;
+
+    if (isSameRow) {
+      const isSup = dy > 1.5 && it.h < curLine.baseH * 0.85 && /^[0-9+\-n()]+$/i.test(it.str.trim());
+      if (isSup) {
+        curLine.text += toSuperscript(it.str.trim());
+      } else {
+        curLine.text += (curLine.text.endsWith(" ") || it.str.startsWith(" ") ? "" : " ") + it.str;
+      }
+    } else {
+      lines.push(curLine.text.replace(/\s+/g, " ").trim());
+      curLine = { y: it.y, baseH: it.h, text: it.str };
+    }
+  });
+  if (curLine) lines.push(curLine.text.replace(/\s+/g, " ").trim());
+
+  // Buang footer nomor halaman seperti "Asesmen Sumatif ... Page 1 of 9"
+  return lines.filter(l => !/Page\s+\d+\s+of\s+\d+/i.test(l));
+}
+
 export async function scanSoalFromFile() {
   const fileInput = document.getElementById("scanSoalFile");
   const apiKeyInput = document.getElementById("scanGeminiApiKey");
@@ -502,33 +622,18 @@ export async function scanSoalFromFile() {
       const arrayBuffer = await file.arrayBuffer();
       const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
 
-      // 1. Coba ekstrak teks terlebih dahulu (gratis tanpa API key untuk PDF format Aiken)
-      let allText = "";
+      const allLines = [];
       for (let p = 1; p <= pdf.numPages; p++) {
         const page = await pdf.getPage(p);
-        const content = await page.getTextContent();
-        let lastY = null;
-        let line = "";
-        const lines = [];
-        content.items.forEach(item => {
-          const y = Math.round(item.transform[5]);
-          if (lastY !== null && Math.abs(y - lastY) > 4) {
-            if (line.trim()) lines.push(line.trim());
-            line = "";
-          }
-          line += (line ? " " : "") + item.str;
-          lastY = y;
-        });
-        if (line.trim()) lines.push(line.trim());
-        allText += lines.join("\n") + "\n\n";
+        const pageLines = await extractCleanLinesFromPdfPage(page);
+        allLines.push(...pageLines);
       }
 
-      const textParsed = parseAikenLines(allText);
+      const textParsed = parseSmartSoalLines(allLines.join("\n"));
       if (textParsed.length > 0) {
         editingUjianSoal.push(...textParsed);
         extractedCount = textParsed.length;
       } else {
-        // 2. Jika bukan teks Aiken (misal PDF hasil scan/tabel), render tiap halaman jadi gambar & scan dengan AI
         if (!apiKey) {
           hideLoading();
           if (statusEl) statusEl.innerText = "PDF bukan teks Aiken; masukkan Gemini API Key untuk scan visual.";
@@ -559,7 +664,6 @@ export async function scanSoalFromFile() {
         }
       }
     } else {
-      // File Gambar (JPG/PNG)
       if (!apiKey) {
         hideLoading();
         if (statusEl) statusEl.innerText = "Masukkan Gemini API Key gratis untuk memindai gambar.";
