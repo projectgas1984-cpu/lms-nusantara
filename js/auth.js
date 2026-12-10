@@ -11,6 +11,7 @@ import { showLoading, hideLoading, showToast, showView } from "./ui.js";
 
 let currentUser = null;
 let currentSchool = null;
+let isRegistering = false;
 
 export function getCurrentUser() {
   return currentUser;
@@ -70,6 +71,7 @@ export async function handleRegisterSchool(e) {
   }
 
   showLoading("Mendaftarkan sekolah baru...");
+  isRegistering = true;
   try {
     const existingSchool = await fsGetDoc("schools", kodeSekolah);
     if (existingSchool) {
@@ -112,6 +114,8 @@ export async function handleRegisterSchool(e) {
     let msg = err.message;
     if (err.code === "auth/email-already-in-use") msg = "Email sudah terdaftar. Gunakan email lain atau masuk.";
     showToast("Gagal mendaftar: " + msg, "error");
+  } finally {
+    isRegistering = false;
   }
 }
 
@@ -205,6 +209,7 @@ export function initAuthSession() {
   if (banner) banner.classList.toggle("hidden", isFirebaseConfigured());
 
   onAuthChanged(async fbUser => {
+    if (isRegistering) return;
     if (!fbUser) {
       setCurrentSession(null, null);
       showView("viewAuth");
