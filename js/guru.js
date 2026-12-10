@@ -314,6 +314,12 @@ function renderBuilderSoalList() {
           .map(p => `<div>• ${escapeHtml(p.kiri)} &rarr; <b>${escapeHtml(p.kanan)}</b></div>`)
           .join("")}</div>`;
       }
+      if (s.urutan && s.urutan.length) {
+        extraHtml += `<ol class="mt-1.5 text-xs text-slate-600 list-decimal list-inside space-y-0.5">${s.urutan
+          .map(u => `<li>${escapeHtml(u)}</li>`)
+          .join("")}</ol>`;
+      }
+      const hideKunci = s.tipe === "MENJODOHKAN" || s.tipe === "MENGURUTKAN";
       return `<div class="p-3 rounded-xl border border-slate-200 bg-slate-50/70">
         <div class="flex items-center justify-between mb-1">
           <span class="text-xs font-bold text-blue-700">#${idx + 1} • ${escapeHtml(s.tipe || "PG")}</span>
@@ -322,7 +328,7 @@ function renderBuilderSoalList() {
         <div class="text-sm text-slate-800 math-target">${escapeHtml(s.pertanyaan)}</div>
         ${extraHtml}
         ${
-          s.tipe !== "MENJODOHKAN"
+          !hideKunci
             ? `<div class="mt-1.5 text-xs font-semibold text-emerald-700">Kunci: ${escapeHtml(Array.isArray(s.kunci) ? s.kunci.join(", ") : s.kunci || "-")}</div>`
             : ""
         }
@@ -340,23 +346,38 @@ export function addManualSoal() {
 
   if (!pertanyaan) return showToast("Teks pertanyaan wajib diisi.", "error");
 
-  const opsi = tipe === "PG" || tipe === "PGK"
-    ? opsiRaw.split(/\r?\n/).map(o => o.trim()).filter(Boolean)
-    : [];
+  const lines = opsiRaw ? opsiRaw.split(/\r?\n/).map(o => o.trim()).filter(Boolean) : [];
+  let opsi = [];
+  let pasangan = [];
+  let urutan = [];
+  let kunci = kunciRaw.toUpperCase();
 
-  if ((tipe === "PG" || tipe === "PGK") && opsi.length < 2) {
-    return showToast("Soal pilihan ganda minimal memiliki 2 opsi (1 baris per opsi).", "error");
+  if (tipe === "PG" || tipe === "PGK") {
+    opsi = lines;
+    if (opsi.length < 2) return showToast("Soal pilihan ganda minimal 2 opsi (1 baris per opsi).", "error");
+    if (tipe === "PGK") kunci = kunciRaw.toUpperCase().split(/[,\s]+/).filter(Boolean);
+  } else if (tipe === "BENAR_SALAH") {
+    opsi = lines.length >= 2 ? lines : ["Benar", "Salah"];
+  } else if (tipe === "MENJODOHKAN") {
+    pasangan = lines
+      .map(l => {
+        const eq = l.lastIndexOf("=");
+        return eq > 0 ? { kiri: l.slice(0, eq).trim(), kanan: l.slice(eq + 1).trim() } : null;
+      })
+      .filter(Boolean);
+    if (pasangan.length < 2) return showToast("Isi minimal 2 pasangan dengan format: kiri = kanan (1 baris per pasangan).", "error");
+  } else if (tipe === "MENGURUTKAN") {
+    urutan = lines;
+    if (urutan.length < 2) return showToast("Isi minimal 2 item urutan yang benar (1 baris per item).", "error");
   }
-
-  const kunci = tipe === "PGK"
-    ? kunciRaw.toUpperCase().split(/[,\s]+/).filter(Boolean)
-    : kunciRaw.toUpperCase();
 
   editingUjianSoal.push({
     id: `S_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     tipe,
     pertanyaan,
     opsi,
+    pasangan,
+    urutan,
     kunci
   });
 
@@ -376,13 +397,21 @@ function toSuperscript(str) {
   return String(str).split("").map(c => map[c] || c).join("");
 }
 
+function normalizeTipe(rawTipe) {
+  const t = String(rawTipe || "PG").trim().toUpperCase();
+  if (t === "PGK_MCMA" || t === "PGK") return "PGK";
+  if (t === "BS" || t === "BENAR_SALAH" || t === "BENAR/SALAH") return "BENAR_SALAH";
+  if (t === "URAIAN" || t === "ESSAY") return "ESSAY";
+  if (t === "MENJODOHKAN" || t === "MENGURUTKAN" || t === "ISIAN" || t === "PG") return t;
+  return "PG";
+}
+
 function parseSmartSoalLines(rawText) {
   const rawLines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const cleanLines = rawLines.filter(
     l => !/^Page\s+\d+\s+of\s+\d+$/i.test(l) && !/•\s*Page\s+\d+\s+of\s+\d+$/i.test(l)
   );
 
-  // Deteksi apakah menggunakan penomoran "1. ", "2. "
   const hasNumbered = cleanLines.some(l => /^\d+\.\s+/.test(l));
   const chunks = [];
 
@@ -412,14 +441,14 @@ function parseSmartSoalLines(rawText) {
     let kunci = "";
     let pembahasan = "";
     const pasangan = [];
+    const urutan = [];
     const opsi = [];
     const tanyaLines = [];
-    let mode = "TANYA"; // TANYA | OPSI | PEMBAHASAN
+    let mode = "TANYA";
 
     lines.forEach(line => {
       if (/^TIPE\s*:/i.test(line)) {
-        const t = line.split(":")[1].trim().toUpperCase();
-        tipe = t === "PGK_MCMA" ? "PGK" : t;
+        tipe = normalizeTipe(line.split(":")[1]);
         mode = "META";
       } else if (/^(ANSWER|KUNCI)\s*:/i.test(line)) {
         kunci = line.split(":")[1].trim().toUpperCase();
@@ -434,6 +463,12 @@ function parseSmartSoalLines(rawText) {
               kanan: pair.slice(eqIdx + 1).trim()
             });
           }
+        });
+        mode = "META";
+      } else if (/^URUTAN\s*:/i.test(line)) {
+        const rawOrder = line.replace(/^URUTAN\s*:/i, "").trim();
+        rawOrder.split(/\s*(?:\||->)\s*/).forEach(item => {
+          if (item.trim()) urutan.push(item.trim());
         });
         mode = "META";
       } else if (/^PEMBAHASAN\s*:/i.test(line)) {
@@ -455,15 +490,24 @@ function parseSmartSoalLines(rawText) {
 
     const isValid =
       tanyaLines.length > 0 &&
-      (opsi.length >= 2 || (tipe === "MENJODOHKAN" && pasangan.length > 0) || tipe === "ISIAN" || tipe === "ESSAY");
+      (opsi.length >= 2 ||
+        (tipe === "MENJODOHKAN" && pasangan.length > 0) ||
+        (tipe === "MENGURUTKAN" && urutan.length > 0) ||
+        tipe === "BENAR_SALAH" ||
+        tipe === "ISIAN" ||
+        tipe === "ESSAY");
 
     if (isValid) {
+      if (tipe === "BENAR_SALAH" && opsi.length === 0) {
+        opsi.push("Benar", "Salah");
+      }
       parsed.push({
         id: `S_${Date.now()}_${bIdx}_${Math.random().toString(36).slice(2, 5)}`,
         tipe,
         pertanyaan: tanyaLines.join("\n"),
         opsi,
         pasangan,
+        urutan,
         pembahasan: pembahasan.trim(),
         kunci: tipe === "PGK" ? kunci.split(/[,\s]+/).filter(Boolean) : kunci
       });
@@ -479,7 +523,7 @@ export function importAikenUniversal() {
 
   const parsed = parseSmartSoalLines(raw);
   if (parsed.length === 0) {
-    return showToast("Format tidak dikenali. Gunakan format Aiken standar (Opsi A. B. C. D. dan ANSWER:/KUNCI:).", "error");
+    return showToast("Format tidak dikenali. Gunakan format Aiken standar.", "error");
   }
 
   editingUjianSoal.push(...parsed);
@@ -519,9 +563,11 @@ async function callGeminiVisionForSoal(base64Jpeg, apiKey) {
   const prompt = `Ekstrak seluruh soal ujian dari gambar ini ke dalam JSON array murni (tanpa markdown \`\`\`json).
 Setiap elemen JSON harus memiliki struktur:
 {
-  "tipe": "PG" | "PGK" | "ISIAN" | "ESSAY",
+  "tipe": "PG" | "PGK" | "BENAR_SALAH" | "MENJODOHKAN" | "MENGURUTKAN" | "ISIAN" | "ESSAY",
   "pertanyaan": "teks soal (jika ada rumus matematika/kimia tulis dalam LaTeX $...$)",
-  "opsi": ["teks opsi A tanpa huruf A.", "teks opsi B", ...],
+  "opsi": ["teks opsi A tanpa huruf A.", "teks opsi B", ...] (untuk PG/PGK/BENAR_SALAH),
+  "pasangan": [{"kiri": "...", "kanan": "..."}] (khusus MENJODOHKAN),
+  "urutan": ["item 1", "item 2", ...] (urutan benar khusus MENGURUTKAN),
   "kunci": "A" (atau array ["A","C"] untuk PGK, atau "" jika kunci tidak tertera di gambar)
 }
 Abaikan header sekolah, nomor halaman, atau instruksi umum.`;
@@ -565,7 +611,6 @@ async function extractCleanLinesFromPdfPage(page) {
       h: Math.abs(it.transform[3]) || it.height || 10
     }));
 
-  // Urutkan dari atas ke bawah (y terbesar), lalu kiri ke kanan
   items.sort((a, b) => (Math.abs(b.y - a.y) > 6 ? b.y - a.y : a.x - b.x));
 
   const lines = [];
@@ -593,8 +638,19 @@ async function extractCleanLinesFromPdfPage(page) {
   });
   if (curLine) lines.push(curLine.text.replace(/\s+/g, " ").trim());
 
-  // Buang footer nomor halaman seperti "Asesmen Sumatif ... Page 1 of 9"
   return lines.filter(l => !/Page\s+\d+\s+of\s+\d+/i.test(l));
+}
+
+function mapAiItemToSoal(it, prefixId) {
+  return {
+    id: prefixId,
+    tipe: normalizeTipe(it.tipe),
+    pertanyaan: it.pertanyaan || "",
+    opsi: Array.isArray(it.opsi) ? it.opsi : [],
+    pasangan: Array.isArray(it.pasangan) ? it.pasangan : [],
+    urutan: Array.isArray(it.urutan) ? it.urutan : [],
+    kunci: it.kunci || ""
+  };
 }
 
 export async function scanSoalFromFile() {
@@ -652,13 +708,7 @@ export async function scanSoalFromFile() {
           const b64 = await compressImageToBase64(canvas);
           const items = await callGeminiVisionForSoal(b64, apiKey);
           items.forEach((it, idx) => {
-            editingUjianSoal.push({
-              id: `S_${Date.now()}_P${p}_${idx}`,
-              tipe: (it.tipe || "PG").toUpperCase(),
-              pertanyaan: it.pertanyaan || "",
-              opsi: Array.isArray(it.opsi) ? it.opsi : [],
-              kunci: it.kunci || ""
-            });
+            editingUjianSoal.push(mapAiItemToSoal(it, `S_${Date.now()}_P${p}_${idx}`));
             extractedCount++;
           });
         }
@@ -673,13 +723,7 @@ export async function scanSoalFromFile() {
       const b64 = await compressImageToBase64(file);
       const items = await callGeminiVisionForSoal(b64, apiKey);
       items.forEach((it, idx) => {
-        editingUjianSoal.push({
-          id: `S_${Date.now()}_IMG_${idx}`,
-          tipe: (it.tipe || "PG").toUpperCase(),
-          pertanyaan: it.pertanyaan || "",
-          opsi: Array.isArray(it.opsi) ? it.opsi : [],
-          kunci: it.kunci || ""
-        });
+        editingUjianSoal.push(mapAiItemToSoal(it, `S_${Date.now()}_IMG_${idx}`));
         extractedCount++;
       });
     }

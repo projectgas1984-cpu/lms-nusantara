@@ -44,6 +44,13 @@ export function startCBT(ujian) {
     } catch (e) {}
   }
 
+  // Inisialisasi urutan acak untuk soal MENGURUTKAN jika belum dijawab
+  soalList.forEach(s => {
+    if (s.tipe === "MENGURUTKAN" && Array.isArray(s.urutan) && !Array.isArray(answers[s.id])) {
+      answers[s.id] = [...s.urutan].sort(() => Math.random() - 0.5);
+    }
+  });
+
   showView("viewCBT");
   document.getElementById("cbtTitle").innerText = ujian.judul;
   document.getElementById("cbtSubtitle").innerText = `${ujian.mapel} • Kelas ${ujian.tingkat}`;
@@ -108,7 +115,7 @@ function renderCBTQuestion() {
   const s = soalList[currentIdx];
   if (!s) return;
 
-  document.getElementById("cbtQuestionNum").innerText = `Soal ${currentIdx + 1} dari ${soalList.length}`;
+  document.getElementById("cbtQuestionNum").innerText = `Soal ${currentIdx + 1} dari ${soalList.length} (${s.tipe || "PG"})`;
   const qBox = document.getElementById("cbtQuestionText");
   qBox.innerHTML = escapeHtml(s.pertanyaan).replace(/\n/g, "<br>");
   renderMathInElementSafe(qBox);
@@ -116,8 +123,9 @@ function renderCBTQuestion() {
   const ansBox = document.getElementById("cbtAnswerArea");
   const curAns = answers[s.id];
 
-  if (s.tipe === "PG") {
-    ansBox.innerHTML = (s.opsi || [])
+  if (s.tipe === "PG" || s.tipe === "BENAR_SALAH") {
+    const opsi = s.opsi && s.opsi.length ? s.opsi : ["Benar", "Salah"];
+    ansBox.innerHTML = opsi
       .map((opt, idx) => {
         const letter = String.fromCharCode(65 + idx);
         const checked = curAns === letter ? "checked" : "";
@@ -156,6 +164,23 @@ function renderCBTQuestion() {
           </div>`;
         })
         .join("");
+  } else if (s.tipe === "MENGURUTKAN" && Array.isArray(s.urutan)) {
+    const arr = Array.isArray(curAns) ? curAns : [...s.urutan];
+    ansBox.innerHTML = `<p class="text-xs text-blue-700 font-semibold mb-2">Susun item di bawah ini menjadi urutan yang benar menggunakan tombol panah:</p>` +
+      arr
+        .map(
+          (item, idx) => `<div class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-white">
+            <div class="flex items-center gap-2.5">
+              <span class="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">${idx + 1}</span>
+              <span class="text-sm text-slate-800 font-medium">${escapeHtml(item)}</span>
+            </div>
+            <div class="flex gap-1">
+              <button onclick="moveCBTOrder('${s.id}', ${idx}, -1)" ${idx === 0 ? "disabled" : ""} class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-100 text-xs font-bold disabled:opacity-30">&uarr;</button>
+              <button onclick="moveCBTOrder('${s.id}', ${idx}, 1)" ${idx === arr.length - 1 ? "disabled" : ""} class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-100 text-xs font-bold disabled:opacity-30">&darr;</button>
+            </div>
+          </div>`
+        )
+        .join("");
   } else {
     ansBox.innerHTML = `<textarea rows="3" oninput="setCBTAnswer('${s.id}', this.value)" placeholder="Ketik jawaban Anda di sini..." class="w-full rounded-xl border border-slate-300 p-3 text-sm focus:ring-2 focus:ring-blue-500 outline-none">${escapeHtml(curAns || "")}</textarea>`;
   }
@@ -177,6 +202,17 @@ export function setCBTMatch(soalId, idx, val) {
   obj[idx] = val;
   answers[soalId] = obj;
   saveCBTLocal();
+  renderCBTNav();
+}
+
+export function moveCBTOrder(soalId, idx, dir) {
+  const arr = Array.isArray(answers[soalId]) ? [...answers[soalId]] : [];
+  const target = idx + dir;
+  if (target < 0 || target >= arr.length) return;
+  [arr[idx], arr[target]] = [arr[target], arr[idx]];
+  answers[soalId] = arr;
+  saveCBTLocal();
+  renderCBTQuestion();
   renderCBTNav();
 }
 
@@ -224,7 +260,7 @@ export async function submitCBT(auto = false) {
 
   soalList.forEach(s => {
     const ans = answers[s.id];
-    if (s.tipe === "PG" || s.tipe === "ISIAN") {
+    if (s.tipe === "PG" || s.tipe === "BENAR_SALAH" || s.tipe === "ISIAN") {
       gradable++;
       if (String(ans || "").trim().toUpperCase() === String(s.kunci || "").trim().toUpperCase()) {
         benar++;
@@ -237,8 +273,11 @@ export async function submitCBT(auto = false) {
     } else if (s.tipe === "MENJODOHKAN" && Array.isArray(s.pasangan)) {
       gradable++;
       const obj = ans && typeof ans === "object" ? ans : {};
-      const allMatch = s.pasangan.every((p, idx) => obj[idx] === p.kanan);
-      if (allMatch) benar++;
+      if (s.pasangan.every((p, idx) => obj[idx] === p.kanan)) benar++;
+    } else if (s.tipe === "MENGURUTKAN" && Array.isArray(s.urutan)) {
+      gradable++;
+      const arr = Array.isArray(ans) ? ans : [];
+      if (arr.length === s.urutan.length && s.urutan.every((val, idx) => arr[idx] === val)) benar++;
     }
   });
 
@@ -280,6 +319,7 @@ Object.assign(window, {
   startCBT,
   setCBTAnswer,
   setCBTMatch,
+  moveCBTOrder,
   toggleCBTPGK,
   toggleCBTRagu,
   jumpCBT,
