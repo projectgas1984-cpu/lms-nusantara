@@ -111,8 +111,8 @@ export function switchAdminTab(tab) {
     if (panel) panel.classList.toggle("hidden", !active);
     if (btn) {
       btn.className = active
-        ? "px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap"
-        : "px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:bg-blue-50 border border-slate-200 whitespace-nowrap";
+        ? "w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap transition"
+        : "w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition";
     }
   });
 }

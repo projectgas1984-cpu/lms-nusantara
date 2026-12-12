@@ -12,6 +12,8 @@ let guruMapel = [];
 let guruMateri = [];
 let guruUjian = [];
 let guruNilai = [];
+let guruTugas = [];
+let guruTugasSubs = [];
 let editingUjianSoal = [];
 
 export async function loadGuruDashboard() {
@@ -30,7 +32,7 @@ export async function loadGuruDashboard() {
 function populateGuruTingkatSelects(jenjang) {
   const tingkatList = getTingkatList(jenjang);
   const options = tingkatList.map(t => `<option value="${t}">Kelas ${t}</option>`).join("");
-  ["guruMatTingkat", "guruUjTingkat"].forEach(id => {
+  ["guruMatTingkat", "guruUjTingkat", "guruTgsTingkat"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = options;
   });
@@ -42,20 +44,25 @@ export async function refreshGuruData() {
 
   showLoading("Memuat data pengajaran...");
   try {
-    const [mapel, materi, ujian, nilai] = await Promise.all([
+    const [mapel, materi, tugas, tugasSubs, ujian, nilai] = await Promise.all([
       fsQuery("master_mapel", [["school_id", "==", school.school_id]], 200),
       fsQuery("materi", [["school_id", "==", school.school_id]], 300),
+      fsQuery("tugas", [["school_id", "==", school.school_id]], 200),
+      fsQuery("pengumpulan_tugas", [["school_id", "==", school.school_id]], 500),
       fsQuery("ujian", [["school_id", "==", school.school_id]], 200),
       fsQuery("nilai_ujian", [["school_id", "==", school.school_id]], 500)
     ]);
 
     guruMapel = mapel;
     guruMateri = materi;
+    guruTugas = tugas;
+    guruTugasSubs = tugasSubs;
     guruUjian = ujian;
     guruNilai = nilai;
 
     populateGuruMapelSelects(mapel);
     renderGuruMateri(materi);
+    renderGuruTugas(tugas, tugasSubs);
     renderGuruUjian(ujian);
     renderGuruNilai(nilai);
     hideLoading();
@@ -69,7 +76,7 @@ function populateGuruMapelSelects(mapelList) {
   const opts = mapelList.length
     ? mapelList.map(m => `<option value="${escapeHtml(m.nama)}">${escapeHtml(m.nama)}</option>`).join("")
     : `<option value="Umum">Umum</option>`;
-  ["guruMatMapel", "guruUjMapel"].forEach(id => {
+  ["guruMatMapel", "guruUjMapel", "guruTgsMapel"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = opts;
   });
@@ -82,7 +89,7 @@ function populateGuruMapelSelects(mapelList) {
 }
 
 export function switchGuruTab(tab) {
-  const tabs = ["MATERI", "UJIAN", "NILAI"];
+  const tabs = ["MATERI", "TUGAS", "UJIAN", "NILAI"];
   tabs.forEach(t => {
     const panel = document.getElementById(`guruTab${t}`);
     const btn = document.getElementById(`guruBtn${t}`);
@@ -90,8 +97,8 @@ export function switchGuruTab(tab) {
     if (panel) panel.classList.toggle("hidden", !active);
     if (btn) {
       btn.className = active
-        ? "px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap"
-        : "px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:bg-blue-50 border border-slate-200 whitespace-nowrap";
+        ? "w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap transition"
+        : "w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition";
     }
   });
 }
@@ -112,6 +119,7 @@ function renderGuruMateri(list) {
             <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold">Kelas ${escapeHtml(m.tingkat)} • ${escapeHtml(m.mapel)}</span>
             <button onclick="deleteGuruMateri('${escapeHtml(m.id)}')" class="text-xs text-rose-600 hover:underline font-semibold">Hapus</button>
           </div>
+          <p class="text-[11px] font-bold text-blue-600">${escapeHtml(m.bab || "Materi")}</p>
           <h4 class="font-bold text-slate-900 text-sm">${escapeHtml(m.judul)}</h4>
           <p class="text-xs text-slate-600 mt-1 line-clamp-3">${escapeHtml(m.ringkasan || "")}</p>
         </div>
@@ -130,6 +138,7 @@ export async function saveGuruMateri(e) {
   const school = getCurrentSchool();
 
   const judul = document.getElementById("guruMatJudul").value.trim();
+  const bab = document.getElementById("guruMatBab")?.value.trim() || "Bab 1";
   const mapel = document.getElementById("guruMatMapel").value;
   const tingkat = document.getElementById("guruMatTingkat").value;
   const ringkasan = document.getElementById("guruMatRingkasan").value.trim();
@@ -145,6 +154,7 @@ export async function saveGuruMateri(e) {
       id,
       school_id: school.school_id,
       judul,
+      bab,
       mapel,
       tingkat: String(tingkat),
       ringkasan,
@@ -231,6 +241,7 @@ export async function saveGuruUjian(e) {
       id,
       school_id: school.school_id,
       judul,
+      bab,
       mapel,
       tingkat: String(tingkat),
       durasi_menit: durasi,
@@ -814,7 +825,129 @@ export function exportGuruNilaiCSV() {
   URL.revokeObjectURL(url);
 }
 
+
+// ================= TUGAS / ASSIGNMENT =================
+function renderGuruTugas(list, subs) {
+  const box = document.getElementById("guruTugasList");
+  if (!box) return;
+  if (list.length === 0) {
+    box.innerHTML = `<div class="col-span-full py-6 text-center text-slate-400 text-sm">Belum ada tugas yang diberikan.</div>`;
+  } else {
+    box.innerHTML = list
+      .map(t => {
+        const count = subs.filter(s => s.tugas_id === t.id).length;
+        return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between gap-3">
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold">Kelas ${escapeHtml(t.tingkat)} • ${escapeHtml(t.mapel)}</span>
+              <button onclick="deleteGuruTugas('${escapeHtml(t.id)}')" class="text-xs text-rose-600 hover:underline font-semibold">Hapus</button>
+            </div>
+            <h4 class="font-bold text-slate-900 text-sm">${escapeHtml(t.judul)}</h4>
+            <p class="text-xs text-slate-600 mt-1">${escapeHtml(t.instruksi || "")}</p>
+          </div>
+          <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span class="font-bold text-blue-700">${count} Kiriman Siswa</span>
+            ${t.tenggat ? `<span class="text-slate-500">Batas: ${escapeHtml(t.tenggat)}</span>` : ""}
+          </div>
+        </div>`;
+      })
+      .join("");
+  }
+
+  const tbody = document.getElementById("guruTugasSubTable");
+  if (!tbody) return;
+  if (subs.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" class="py-5 text-center text-slate-400 text-sm">Belum ada siswa yang mengumpulkan tugas.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = subs
+    .map(
+      s => `<tr class="border-b border-slate-100">
+        <td class="py-2.5 px-3 text-sm font-semibold text-slate-800">${escapeHtml(s.siswa_nama)}<div class="text-[11px] text-slate-400">Kelas ${escapeHtml(s.tingkat)} ${escapeHtml(s.rombel || "")}</div></td>
+        <td class="py-2.5 px-3 text-xs text-slate-700">${escapeHtml(s.tugas_judul)}</td>
+        <td class="py-2.5 px-3 text-xs text-slate-600 max-w-xs">
+          ${s.jawaban ? `<p class="mb-1">${escapeHtml(s.jawaban)}</p>` : ""}
+          ${s.link_file ? `<a href="${escapeHtml(s.link_file)}" target="_blank" class="text-blue-600 font-bold hover:underline">Buka Lampiran &rarr;</a>` : ""}
+        </td>
+        <td class="py-2.5 px-3 text-sm font-extrabold text-blue-700">${s.nilai !== undefined && s.nilai !== "" ? s.nilai : "-"}</td>
+        <td class="py-2.5 px-3 text-right">
+          <button onclick="nilaiTugasSiswa('${escapeHtml(s.id)}')" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700">Beri Nilai</button>
+        </td>
+      </tr>`
+    )
+    .join("");
+}
+
+export async function saveGuruTugas(e) {
+  e.preventDefault();
+  const user = getCurrentUser();
+  const school = getCurrentSchool();
+  const judul = document.getElementById("guruTgsJudul").value.trim();
+  const mapel = document.getElementById("guruTgsMapel").value;
+  const tingkat = document.getElementById("guruTgsTingkat").value;
+  const tenggat = document.getElementById("guruTgsTenggat").value;
+  const instruksi = document.getElementById("guruTgsInstruksi").value.trim();
+  if (!judul) return showToast("Judul tugas wajib diisi.", "error");
+
+  const id = `${school.school_id}_TGS_${Date.now()}`;
+  showLoading("Menyimpan tugas...");
+  try {
+    await fsSetDoc("tugas", id, {
+      id,
+      school_id: school.school_id,
+      judul,
+      mapel,
+      tingkat: String(tingkat),
+      tenggat,
+      instruksi,
+      guru_uid: user.uid,
+      guru_nama: user.nama,
+      created_at: new Date().toISOString()
+    });
+    document.getElementById("formGuruTugas").reset();
+    await refreshGuruData();
+    showToast("Tugas berhasil diterbitkan.", "success");
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal menyimpan tugas: " + err.message, "error");
+  }
+}
+
+export async function deleteGuruTugas(id) {
+  if (!confirm("Hapus tugas ini?")) return;
+  showLoading("Menghapus...");
+  try {
+    await fsDeleteDoc("tugas", id);
+    await refreshGuruData();
+    showToast("Tugas dihapus.", "success");
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal menghapus: " + err.message, "error");
+  }
+}
+
+export async function nilaiTugasSiswa(subId) {
+  const nilai = prompt("Masukkan nilai (0–100):");
+  if (nilai === null) return;
+  const catatan = prompt("Catatan/komentar untuk siswa (opsional):") || "";
+  showLoading("Menyimpan nilai tugas...");
+  try {
+    await fsUpdateDoc("pengumpulan_tugas", subId, {
+      nilai: Number(nilai),
+      catatan_guru: catatan
+    });
+    await refreshGuruData();
+    showToast("Nilai tugas disimpan.", "success");
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal menyimpan nilai: " + err.message, "error");
+  }
+}
+
 Object.assign(window, {
+  saveGuruTugas,
+  deleteGuruTugas,
+  nilaiTugasSiswa,
   loadGuruDashboard,
   refreshGuruData,
   switchGuruTab,

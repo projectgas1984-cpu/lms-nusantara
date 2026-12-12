@@ -1,11 +1,15 @@
 import { fsQuery, fsSetDoc } from "./firebase.js";
 import { getCurrentUser, getCurrentSchool } from "./auth.js";
 import { getJenjangLabel } from "./presets.js";
-import { showLoading, hideLoading, showToast, showView, escapeHtml } from "./ui.js";
+import { showLoading, hideLoading, showToast, showView, escapeHtml, openModal, closeModal } from "./ui.js";
 
 let siswaMateri = [];
+let siswaProgres = [];
+let siswaTugas = [];
+let siswaSubmissions = [];
 let siswaUjian = [];
 let siswaNilai = [];
+let activeMateriId = null;
 
 export async function loadSiswaDashboard() {
   const user = getCurrentUser();
@@ -26,12 +30,24 @@ export async function refreshSiswaData() {
   const school = getCurrentSchool();
   if (!user || !school) return;
 
-  showLoading("Memuat materi dan ujian...");
+  showLoading("Memuat ruang belajar...");
   try {
-    const [materi, ujian, nilai] = await Promise.all([
+    const [materi, progres, tugas, submissions, ujian, nilai] = await Promise.all([
       fsQuery("materi", [
         ["school_id", "==", school.school_id],
         ["tingkat", "==", String(user.tingkat)]
+      ], 200),
+      fsQuery("progres_materi", [
+        ["school_id", "==", school.school_id],
+        ["siswa_uid", "==", user.uid]
+      ], 300),
+      fsQuery("tugas", [
+        ["school_id", "==", school.school_id],
+        ["tingkat", "==", String(user.tingkat)]
+      ], 200),
+      fsQuery("pengumpulan_tugas", [
+        ["school_id", "==", school.school_id],
+        ["siswa_uid", "==", user.uid]
       ], 200),
       fsQuery("ujian", [
         ["school_id", "==", school.school_id],
@@ -45,10 +61,15 @@ export async function refreshSiswaData() {
     ]);
 
     siswaMateri = materi;
+    siswaProgres = progres;
+    siswaTugas = tugas;
+    siswaSubmissions = submissions;
     siswaUjian = ujian;
     siswaNilai = nilai;
 
+    updateSiswaProgressBar();
     renderSiswaMateri(materi);
+    renderSiswaTugas(tugas, submissions);
     renderSiswaUjian(ujian, nilai);
     renderSiswaNilai(nilai);
     hideLoading();
@@ -58,8 +79,22 @@ export async function refreshSiswaData() {
   }
 }
 
+function updateSiswaProgressBar() {
+  const total = siswaMateri.length;
+  const doneIds = new Set(siswaProgres.filter(p => p.selesai).map(p => p.materi_id));
+  const doneCount = siswaMateri.filter(m => doneIds.has(m.id)).length;
+  const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+  const pctEl = document.getElementById("siswaProgressPct");
+  const barEl = document.getElementById("siswaProgressBar");
+  const textEl = document.getElementById("siswaProgressDetail");
+  if (pctEl) pctEl.innerText = `${pct}%`;
+  if (barEl) barEl.style.width = `${pct}%`;
+  if (textEl) textEl.innerText = `${doneCount} dari ${total} materi selesai dipelajari`;
+}
+
 export function switchSiswaTab(tab) {
-  const tabs = ["MATERI", "UJIAN", "NILAI"];
+  const tabs = ["MATERI", "TUGAS", "UJIAN", "NILAI"];
   tabs.forEach(t => {
     const panel = document.getElementById(`siswaTab${t}`);
     const btn = document.getElementById(`siswaBtn${t}`);
@@ -67,38 +102,139 @@ export function switchSiswaTab(tab) {
     if (panel) panel.classList.toggle("hidden", !active);
     if (btn) {
       btn.className = active
-        ? "px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap"
-        : "px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:bg-blue-50 border border-slate-200 whitespace-nowrap";
+        ? "w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap transition"
+        : "w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition";
     }
   });
 }
 
+// ================= MATERI TERSTRUKTUR PER MAPEL & BAB =================
 function renderSiswaMateri(list) {
   const box = document.getElementById("siswaMateriList");
   if (!box) return;
   if (list.length === 0) {
-    box.innerHTML = `<div class="col-span-full py-8 text-center text-slate-400 text-sm">Belum ada materi untuk kelas Anda.</div>`;
+    box.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400 text-sm">Belum ada materi untuk kelas Anda.</div>`;
     return;
   }
-  box.innerHTML = list
-    .map(
-      m => `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs card-hover flex flex-col justify-between gap-3">
-        <div>
-          <span class="inline-block px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold mb-2">${escapeHtml(m.mapel)}</span>
-          <h4 class="font-bold text-slate-900 text-sm">${escapeHtml(m.judul)}</h4>
-          <p class="text-xs text-slate-600 mt-1">${escapeHtml(m.ringkasan || "")}</p>
+
+  const doneIds = new Set(siswaProgres.filter(p => p.selesai).map(p => p.materi_id));
+  const grouped = {};
+  list.forEach(m => {
+    const key = m.mapel || "Umum";
+    if (!grouped[key]) grouped[key] = [];
+    grouped[key].push(m);
+  });
+
+  box.innerHTML = Object.entries(grouped)
+    .map(([mapel, items]) => {
+      const doneInMapel = items.filter(i => doneIds.has(i.id)).length;
+      return `<div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div>
+            <h3 class="font-bold text-slate-900 text-base">${escapeHtml(mapel)}</h3>
+            <p class="text-xs text-slate-500">${doneInMapel}/${items.length} materi selesai</p>
+          </div>
+          <span class="px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-bold">${items.length} Bab/Topik</span>
         </div>
-        <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
-          ${m.video_url ? `<a href="${escapeHtml(m.video_url)}" target="_blank" class="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100">Tonton Video</a>` : ""}
-          ${m.file_url ? `<a href="${escapeHtml(m.file_url)}" target="_blank" class="px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 text-xs font-bold hover:bg-sky-100">Buka Dokumen</a>` : ""}
-          <button onclick="markMateriSelesai('${escapeHtml(m.id)}')" class="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold hover:bg-emerald-100">Tandai Selesai</button>
+        <div class="space-y-2">
+          ${items
+            .map(m => {
+              const isDone = doneIds.has(m.id);
+              return `<div onclick="openMateriReader('${escapeHtml(m.id)}')" class="flex items-center justify-between gap-3 p-3 rounded-xl border ${isDone ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200 hover:border-blue-300 hover:bg-blue-50/40"} cursor-pointer transition">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 ${isDone ? "bg-emerald-600 text-white" : "bg-blue-100 text-blue-700"}">
+                    <i class="fa-solid ${isDone ? "fa-check" : "fa-book-open"}"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-[11px] font-bold text-blue-600 truncate">${escapeHtml(m.bab || "Materi Pembelajaran")}</p>
+                    <h4 class="font-bold text-slate-800 text-sm truncate">${escapeHtml(m.judul)}</h4>
+                  </div>
+                </div>
+                <span class="text-xs font-bold ${isDone ? "text-emerald-700" : "text-blue-600"} shrink-0">${isDone ? "Selesai" : "Pelajari →"}</span>
+              </div>`;
+            })
+            .join("")}
         </div>
-      </div>`
-    )
+      </div>`;
+    })
     .join("");
 }
 
-export async function markMateriSelesai(materiId) {
+export async function openMateriReader(materiId) {
+  const m = siswaMateri.find(x => x.id === materiId);
+  if (!m) return;
+  activeMateriId = materiId;
+
+  document.getElementById("readerMateriBadge").innerText = `${m.mapel} • ${m.bab || "Materi"}`;
+  document.getElementById("readerMateriTitle").innerText = m.judul;
+  document.getElementById("readerMateriBody").innerText = m.ringkasan || "Silakan pelajari video atau dokumen terlampir di bawah ini.";
+
+  const linksBox = document.getElementById("readerMateriLinks");
+  linksBox.innerHTML = `
+    ${m.video_url ? `<a href="${escapeHtml(m.video_url)}" target="_blank" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700"><i class="fa-solid fa-play mr-1.5"></i> Tonton Video</a>` : ""}
+    ${m.file_url ? `<a href="${escapeHtml(m.file_url)}" target="_blank" class="px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700"><i class="fa-solid fa-file-pdf mr-1.5"></i> Buka Dokumen / PDF</a>` : ""}
+  `;
+
+  openModal("modalMateriReader");
+  await loadMateriDiskusi(materiId);
+}
+
+async function loadMateriDiskusi(materiId) {
+  const box = document.getElementById("readerDiskusiList");
+  if (!box) return;
+  box.innerHTML = `<p class="text-xs text-slate-400">Memuat tanya jawab...</p>`;
+  try {
+    const rows = await fsQuery("diskusi_materi", [["materi_id", "==", materiId]], 50);
+    rows.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    if (rows.length === 0) {
+      box.innerHTML = `<p class="text-xs text-slate-400">Belum ada pertanyaan. Jadilah yang pertama bertanya!</p>`;
+      return;
+    }
+    box.innerHTML = rows
+      .map(
+        d => `<div class="p-2.5 rounded-xl ${d.role === "GURU" || d.role === "ADMIN" ? "bg-blue-50 border border-blue-200" : "bg-slate-50 border border-slate-200"}">
+          <div class="flex items-center justify-between text-[11px] mb-0.5">
+            <span class="font-bold text-slate-800">${escapeHtml(d.user_nama)} <span class="text-blue-600">(${escapeHtml(d.role)})</span></span>
+            <span class="text-slate-400">${new Date(d.created_at).toLocaleDateString("id-ID")}</span>
+          </div>
+          <p class="text-xs text-slate-700">${escapeHtml(d.pesan)}</p>
+        </div>`
+      )
+      .join("");
+  } catch (e) {
+    box.innerHTML = `<p class="text-xs text-rose-500">Gagal memuat diskusi.</p>`;
+  }
+}
+
+export async function sendMateriDiskusi(e) {
+  e.preventDefault();
+  if (!activeMateriId) return;
+  const input = document.getElementById("readerDiskusiInput");
+  const pesan = input.value.trim();
+  if (!pesan) return;
+
+  const user = getCurrentUser();
+  const school = getCurrentSchool();
+  try {
+    const id = `${school.school_id}_DISK_${Date.now()}`;
+    await fsSetDoc("diskusi_materi", id, {
+      school_id: school.school_id,
+      materi_id: activeMateriId,
+      user_uid: user.uid,
+      user_nama: user.nama,
+      role: user.role || "SISWA",
+      pesan,
+      created_at: new Date().toISOString()
+    });
+    input.value = "";
+    await loadMateriDiskusi(activeMateriId);
+  } catch (err) {
+    showToast("Gagal mengirim pesan: " + err.message, "error");
+  }
+}
+
+export async function markMateriSelesai(materiId = activeMateriId) {
+  if (!materiId) return;
   const user = getCurrentUser();
   const school = getCurrentSchool();
   showLoading("Menyimpan progres...");
@@ -110,7 +246,8 @@ export async function markMateriSelesai(materiId) {
       selesai: true,
       updated_at: new Date().toISOString()
     });
-    hideLoading();
+    closeModal("modalMateriReader");
+    await refreshSiswaData();
     showToast("Materi ditandai selesai!", "success");
   } catch (err) {
     hideLoading();
@@ -118,6 +255,90 @@ export async function markMateriSelesai(materiId) {
   }
 }
 
+// ================= TUGAS / ASSIGNMENT =================
+function renderSiswaTugas(list, subs) {
+  const box = document.getElementById("siswaTugasList");
+  if (!box) return;
+  if (list.length === 0) {
+    box.innerHTML = `<div class="col-span-full py-8 text-center text-slate-400 text-sm">Belum ada tugas untuk kelas Anda.</div>`;
+    return;
+  }
+  box.innerHTML = list
+    .map(t => {
+      const sub = subs.find(s => s.tugas_id === t.id);
+      return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between gap-3">
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold">${escapeHtml(t.mapel)}</span>
+            ${t.tenggat ? `<span class="text-[11px] text-slate-500">Batas: ${escapeHtml(t.tenggat)}</span>` : ""}
+          </div>
+          <h4 class="font-bold text-slate-900 text-sm">${escapeHtml(t.judul)}</h4>
+          <p class="text-xs text-slate-600 mt-1">${escapeHtml(t.instruksi || "")}</p>
+        </div>
+        <div class="pt-2 border-t border-slate-100">
+          ${
+            sub
+              ? `<div class="space-y-1">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-bold text-emerald-700">Sudah Dikumpulkan</span>
+                    ${sub.nilai !== undefined && sub.nilai !== "" ? `<span class="px-2.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 font-extrabold">Nilai: ${sub.nilai}</span>` : `<span class="text-amber-600 font-semibold">Menunggu Penilaian</span>`}
+                  </div>
+                  ${sub.catatan_guru ? `<p class="text-[11px] text-slate-600 bg-slate-50 p-2 rounded-lg">Catatan Guru: ${escapeHtml(sub.catatan_guru)}</p>` : ""}
+                </div>`
+              : `<button onclick="openKumpulTugas('${escapeHtml(t.id)}')" class="w-full py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700">Kumpulkan Tugas</button>`
+          }
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+export function openKumpulTugas(tugasId) {
+  const t = siswaTugas.find(x => x.id === tugasId);
+  if (!t) return;
+  document.getElementById("kumpulTugasId").value = tugasId;
+  document.getElementById("kumpulTugasTitle").innerText = t.judul;
+  document.getElementById("kumpulTugasJawaban").value = "";
+  document.getElementById("kumpulTugasLink").value = "";
+  openModal("modalKumpulTugas");
+}
+
+export async function submitSiswaTugas(e) {
+  e.preventDefault();
+  const tugasId = document.getElementById("kumpulTugasId").value;
+  const jawaban = document.getElementById("kumpulTugasJawaban").value.trim();
+  const link_file = document.getElementById("kumpulTugasLink").value.trim();
+  if (!jawaban && !link_file) return showToast("Isi jawaban teks atau lampirkan link file tugas.", "warn");
+
+  const user = getCurrentUser();
+  const school = getCurrentSchool();
+  const t = siswaTugas.find(x => x.id === tugasId);
+
+  showLoading("Mengirim tugas...");
+  try {
+    await fsSetDoc("pengumpulan_tugas", `${user.uid}_${tugasId}`, {
+      school_id: school.school_id,
+      tugas_id: tugasId,
+      tugas_judul: t?.judul || "",
+      mapel: t?.mapel || "",
+      tingkat: String(user.tingkat),
+      rombel: user.rombel || "",
+      siswa_uid: user.uid,
+      siswa_nama: user.nama,
+      jawaban,
+      link_file,
+      submitted_at: new Date().toISOString()
+    });
+    closeModal("modalKumpulTugas");
+    await refreshSiswaData();
+    showToast("Tugas berhasil dikumpulkan!", "success");
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal mengirim tugas: " + err.message, "error");
+  }
+}
+
+// ================= UJIAN & SERTIFIKAT =================
 function renderSiswaUjian(ujianList, nilaiList) {
   const box = document.getElementById("siswaUjianList");
   if (!box) return;
@@ -172,7 +393,7 @@ function renderSiswaNilai(list) {
   const tbody = document.getElementById("siswaNilaiTable");
   if (!tbody) return;
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-slate-400 text-sm">Belum ada riwayat nilai.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400 text-sm">Belum ada riwayat nilai.</td></tr>`;
     return;
   }
   tbody.innerHTML = list
@@ -181,16 +402,50 @@ function renderSiswaNilai(list) {
         <td class="py-2.5 px-3 text-sm font-semibold text-slate-800">${escapeHtml(n.ujian_judul)}</td>
         <td class="py-2.5 px-3 text-xs text-slate-600">${escapeHtml(n.mapel)}</td>
         <td class="py-2.5 px-3 text-sm font-extrabold text-blue-700">${Number(n.skor || 0)}</td>
-        <td class="py-2.5 px-3 text-xs text-slate-500">${new Date(n.submitted_at).toLocaleString("id-ID")}</td>
+        <td class="py-2.5 px-3 text-xs text-slate-500">${new Date(n.submitted_at).toLocaleDateString("id-ID")}</td>
+        <td class="py-2.5 px-3 text-right">
+          ${Number(n.skor || 0) >= 75 ? `<button onclick="cetakSertifikat('${escapeHtml(n.ujian_judul)}', '${escapeHtml(n.mapel)}', ${Number(n.skor)})" class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100"><i class="fa-solid fa-award mr-1"></i> Sertifikat</button>` : `<span class="text-[11px] text-slate-400">-</span>`}
+        </td>
       </tr>`
     )
     .join("");
+}
+
+export function cetakSertifikat(judul, mapel, skor) {
+  const user = getCurrentUser();
+  const school = getCurrentSchool();
+  const win = window.open("", "_blank");
+  win.document.write(`<!DOCTYPE html><html><head><title>Sertifikat Kelulusan</title>
+  <style>
+    body { font-family: Georgia, serif; text-align: center; padding: 40px; background: #f8fafc; }
+    .cert { max-width: 800px; margin: auto; background: #fff; border: 12px solid #1d4ed8; padding: 50px; border-radius: 16px; }
+    h1 { color: #1d4ed8; letter-spacing: 3px; font-size: 34px; margin-bottom: 8px; }
+    h2 { font-size: 28px; color: #0f172a; margin: 18px 0; border-bottom: 2px solid #93c5fd; display: inline-block; padding-bottom: 6px; }
+    p { color: #475569; font-size: 16px; line-height: 1.6; }
+  </style></head><body>
+    <div class="cert">
+      <p style="font-weight:bold; color:#2563eb;">${escapeHtml(school.nama)}</p>
+      <h1>SERTIFIKAT PENGHARGAAN</h1>
+      <p>Diberikan kepada:</p>
+      <h2>${escapeHtml(user.nama)}</h2>
+      <p>Kelas ${escapeHtml(user.tingkat)} ${escapeHtml(user.rombel || "")}</p>
+      <p>Atas keberhasilannya menuntaskan evaluasi <b>${escapeHtml(judul)}</b> (${escapeHtml(mapel)}) dengan nilai <b>${skor}</b>.</p>
+      <p style="margin-top:40px; font-size:13px;">Diterbitkan pada ${new Date().toLocaleDateString("id-ID")}</p>
+    </div>
+    <script>window.print();</script>
+  </body></html>`);
+  win.document.close();
 }
 
 Object.assign(window, {
   loadSiswaDashboard,
   refreshSiswaData,
   switchSiswaTab,
+  openMateriReader,
+  sendMateriDiskusi,
   markMateriSelesai,
-  mulaiUjianSiswa
+  openKumpulTugas,
+  submitSiswaTugas,
+  mulaiUjianSiswa,
+  cetakSertifikat
 });
