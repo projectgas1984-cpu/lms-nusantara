@@ -1,7 +1,7 @@
 import { fsQuery, fsSetDoc } from "./firebase.js";
 import { getCurrentUser, getCurrentSchool } from "./auth.js";
 import { getJenjangLabel } from "./presets.js";
-import { showLoading, hideLoading, showToast, showView, escapeHtml, openModal, closeModal } from "./ui.js";
+import { showLoading, hideLoading, showToast, showView, escapeHtml, renderMathInElementSafe, openModal, closeModal } from "./ui.js";
 
 let siswaMateri = [];
 let siswaProgres = [];
@@ -10,6 +10,12 @@ let siswaSubmissions = [];
 let siswaUjian = [];
 let siswaNilai = [];
 let activeMateriId = null;
+let pendingTokenUjian = null;
+
+function matchRombel(itemRombel, userRombel) {
+  if (!itemRombel || String(itemRombel).trim() === "") return true;
+  return String(itemRombel).trim().toUpperCase() === String(userRombel || "").trim().toUpperCase();
+}
 
 export async function loadSiswaDashboard() {
   const user = getCurrentUser();
@@ -60,17 +66,17 @@ export async function refreshSiswaData() {
       ], 200)
     ]);
 
-    siswaMateri = materi;
+    siswaMateri = materi.filter(m => matchRombel(m.rombel, user.rombel));
     siswaProgres = progres;
-    siswaTugas = tugas;
+    siswaTugas = tugas.filter(t => matchRombel(t.rombel, user.rombel));
     siswaSubmissions = submissions;
-    siswaUjian = ujian;
+    siswaUjian = ujian.filter(u => matchRombel(u.rombel, user.rombel));
     siswaNilai = nilai;
 
     updateSiswaProgressBar();
-    renderSiswaMateri(materi);
-    renderSiswaTugas(tugas, submissions);
-    renderSiswaUjian(ujian, nilai);
+    renderSiswaMateri(siswaMateri);
+    renderSiswaTugas(siswaTugas, submissions);
+    renderSiswaUjian(siswaUjian, nilai);
     renderSiswaNilai(nilai);
     hideLoading();
   } catch (err) {
@@ -108,7 +114,6 @@ export function switchSiswaTab(tab) {
   });
 }
 
-// ================= MATERI TERSTRUKTUR PER MAPEL & BAB =================
 function renderSiswaMateri(list) {
   const box = document.getElementById("siswaMateriList");
   if (!box) return;
@@ -255,7 +260,6 @@ export async function markMateriSelesai(materiId = activeMateriId) {
   }
 }
 
-// ================= TUGAS / ASSIGNMENT =================
 function renderSiswaTugas(list, subs) {
   const box = document.getElementById("siswaTugasList");
   if (!box) return;
@@ -338,7 +342,6 @@ export async function submitSiswaTugas(e) {
   }
 }
 
-// ================= UJIAN & SERTIFIKAT =================
 function renderSiswaUjian(ujianList, nilaiList) {
   const box = document.getElementById("siswaUjianList");
   if (!box) return;
@@ -381,12 +384,25 @@ export function mulaiUjianSiswa(ujianId) {
     return showToast("Ujian ini belum memiliki soal.", "warn");
   }
   if (ujian.token) {
-    const inputToken = prompt(`Masukkan Token untuk ujian "${ujian.judul}":`);
-    if (!inputToken || inputToken.trim().toUpperCase() !== String(ujian.token).toUpperCase()) {
-      return showToast("Token ujian salah.", "error");
-    }
+    pendingTokenUjian = ujian;
+    document.getElementById("tokenUjianTitle").innerText = ujian.judul;
+    document.getElementById("tokenUjianInput").value = "";
+    openModal("modalTokenUjian");
+    return;
   }
   window.startCBT(ujian);
+}
+
+export function submitTokenUjian(e) {
+  e.preventDefault();
+  if (!pendingTokenUjian) return;
+  const val = document.getElementById("tokenUjianInput").value.trim().toUpperCase();
+  if (val !== String(pendingTokenUjian.token).toUpperCase()) {
+    return showToast("Token ujian salah.", "error");
+  }
+  closeModal("modalTokenUjian");
+  window.startCBT(pendingTokenUjian);
+  pendingTokenUjian = null;
 }
 
 function renderSiswaNilai(list) {
@@ -403,12 +419,41 @@ function renderSiswaNilai(list) {
         <td class="py-2.5 px-3 text-xs text-slate-600">${escapeHtml(n.mapel)}</td>
         <td class="py-2.5 px-3 text-sm font-extrabold text-blue-700">${Number(n.skor || 0)}</td>
         <td class="py-2.5 px-3 text-xs text-slate-500">${new Date(n.submitted_at).toLocaleDateString("id-ID")}</td>
-        <td class="py-2.5 px-3 text-right">
-          ${Number(n.skor || 0) >= 75 ? `<button onclick="cetakSertifikat('${escapeHtml(n.ujian_judul)}', '${escapeHtml(n.mapel)}', ${Number(n.skor)})" class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100"><i class="fa-solid fa-award mr-1"></i> Sertifikat</button>` : `<span class="text-[11px] text-slate-400">-</span>`}
+        <td class="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
+          <button onclick="openPembahasanSiswa('${escapeHtml(n.ujian_id)}')" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200">Pembahasan</button>
+          ${Number(n.skor || 0) >= 75 ? `<button onclick="cetakSertifikat('${escapeHtml(n.ujian_judul)}', '${escapeHtml(n.mapel)}', ${Number(n.skor)})" class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100"><i class="fa-solid fa-award mr-1"></i> Sertifikat</button>` : ""}
         </td>
       </tr>`
     )
     .join("");
+}
+
+export function openPembahasanSiswa(ujianId) {
+  const ujian = siswaUjian.find(u => u.id === ujianId);
+  const nilai = siswaNilai.find(n => n.ujian_id === ujianId);
+  const box = document.getElementById("pembahasanList");
+  document.getElementById("pembahasanTitle").innerText = nilai?.ujian_judul || "Pembahasan Soal";
+
+  if (!ujian || !(ujian.soal || []).length) {
+    box.innerHTML = `<p class="text-sm text-slate-500">Detail soal sudah ditutup oleh guru.</p>`;
+    return openModal("modalPembahasan");
+  }
+
+  box.innerHTML = ujian.soal
+    .map((s, idx) => {
+      const ans = nilai?.jawaban?.[s.id];
+      const ansText = typeof ans === "object" ? JSON.stringify(ans) : (ans || "-");
+      const kunciText = Array.isArray(s.kunci) ? s.kunci.join(", ") : (s.kunci || "-");
+      return `<div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-1.5">
+        <p class="text-xs font-bold text-blue-700">Soal #${idx + 1} (${escapeHtml(s.tipe)})</p>
+        <p class="text-sm text-slate-800 math-target">${escapeHtml(s.pertanyaan)}</p>
+        <p class="text-xs text-slate-600">Jawaban Anda: <b>${escapeHtml(ansText)}</b> • Kunci: <b class="text-emerald-700">${escapeHtml(kunciText)}</b></p>
+        ${s.pembahasan ? `<p class="text-xs text-blue-900 bg-blue-50 p-2 rounded-lg"><b>Pembahasan:</b> ${escapeHtml(s.pembahasan)}</p>` : ""}
+      </div>`;
+    })
+    .join("");
+  renderMathInElementSafe(box);
+  openModal("modalPembahasan");
 }
 
 export function cetakSertifikat(judul, mapel, skor) {
@@ -447,5 +492,7 @@ Object.assign(window, {
   openKumpulTugas,
   submitSiswaTugas,
   mulaiUjianSiswa,
+  submitTokenUjian,
+  openPembahasanSiswa,
   cetakSertifikat
 });

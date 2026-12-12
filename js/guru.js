@@ -15,6 +15,8 @@ let guruNilai = [];
 let guruTugas = [];
 let guruTugasSubs = [];
 let editingUjianSoal = [];
+let editingMateriId = null;
+let editingSoalIdx = null;
 
 export async function loadGuruDashboard() {
   const user = getCurrentUser();
@@ -26,6 +28,7 @@ export async function loadGuruDashboard() {
   document.getElementById("guruUserName").innerText = user.nama;
 
   populateGuruTingkatSelects(school.jenjang);
+  populateGuruRombelSelects(school.rombel || []);
   await refreshGuruData();
 }
 
@@ -35,6 +38,15 @@ function populateGuruTingkatSelects(jenjang) {
   ["guruMatTingkat", "guruUjTingkat", "guruTgsTingkat"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = options;
+  });
+}
+
+function populateGuruRombelSelects(rombelList) {
+  const opts = `<option value="">Semua Rombel</option>` +
+    (rombelList || []).map(r => `<option value="${escapeHtml(r)}">Rombel ${escapeHtml(r)}</option>`).join("");
+  ["guruMatRombel", "guruUjRombel", "guruTgsRombel"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = opts;
   });
 }
 
@@ -116,8 +128,11 @@ function renderGuruMateri(list) {
       m => `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between gap-3">
         <div>
           <div class="flex items-center justify-between gap-2 mb-1.5">
-            <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold">Kelas ${escapeHtml(m.tingkat)} • ${escapeHtml(m.mapel)}</span>
-            <button onclick="deleteGuruMateri('${escapeHtml(m.id)}')" class="text-xs text-rose-600 hover:underline font-semibold">Hapus</button>
+            <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold">Kelas ${escapeHtml(m.tingkat)}${m.rombel ? ` (${escapeHtml(m.rombel)})` : ""} • ${escapeHtml(m.mapel)}</span>
+            <div class="flex items-center gap-2">
+              <button onclick="editGuruMateri('${escapeHtml(m.id)}')" class="text-xs text-blue-600 hover:underline font-semibold">Edit</button>
+              <button onclick="deleteGuruMateri('${escapeHtml(m.id)}')" class="text-xs text-rose-600 hover:underline font-semibold">Hapus</button>
+            </div>
           </div>
           <p class="text-[11px] font-bold text-blue-600">${escapeHtml(m.bab || "Materi")}</p>
           <h4 class="font-bold text-slate-900 text-sm">${escapeHtml(m.judul)}</h4>
@@ -132,6 +147,37 @@ function renderGuruMateri(list) {
     .join("");
 }
 
+export function editGuruMateri(id) {
+  const m = guruMateri.find(x => x.id === id);
+  if (!m) return;
+  editingMateriId = id;
+  document.getElementById("guruMatBab").value = m.bab || "";
+  document.getElementById("guruMatJudul").value = m.judul || "";
+  document.getElementById("guruMatMapel").value = m.mapel || "";
+  document.getElementById("guruMatTingkat").value = String(m.tingkat || "");
+  const rombelEl = document.getElementById("guruMatRombel");
+  if (rombelEl) rombelEl.value = m.rombel || "";
+  document.getElementById("guruMatRingkasan").value = m.ringkasan || "";
+  document.getElementById("guruMatVideo").value = m.video_url || "";
+  document.getElementById("guruMatFile").value = m.file_url || "";
+
+  const btnSave = document.getElementById("guruBtnSaveMateri");
+  if (btnSave) btnSave.innerText = "Simpan Perubahan Materi";
+  const btnCancel = document.getElementById("guruBtnCancelEditMat");
+  if (btnCancel) btnCancel.classList.remove("hidden");
+
+  document.getElementById("formGuruMateri")?.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+export function cancelEditMateri() {
+  editingMateriId = null;
+  document.getElementById("formGuruMateri")?.reset();
+  const btnSave = document.getElementById("guruBtnSaveMateri");
+  if (btnSave) btnSave.innerText = "Terbitkan Materi";
+  const btnCancel = document.getElementById("guruBtnCancelEditMat");
+  if (btnCancel) btnCancel.classList.add("hidden");
+}
+
 export async function saveGuruMateri(e) {
   e.preventDefault();
   const user = getCurrentUser();
@@ -141,32 +187,51 @@ export async function saveGuruMateri(e) {
   const bab = document.getElementById("guruMatBab")?.value.trim() || "Bab 1";
   const mapel = document.getElementById("guruMatMapel").value;
   const tingkat = document.getElementById("guruMatTingkat").value;
+  const rombel = document.getElementById("guruMatRombel")?.value || "";
   const ringkasan = document.getElementById("guruMatRingkasan").value.trim();
   const video_url = document.getElementById("guruMatVideo").value.trim();
   const file_url = document.getElementById("guruMatFile").value.trim();
 
   if (!judul) return showToast("Judul materi wajib diisi.", "error");
 
-  const id = `${school.school_id}_MAT_${Date.now()}`;
   showLoading("Menyimpan materi...");
   try {
-    await fsSetDoc("materi", id, {
-      id,
-      school_id: school.school_id,
-      judul,
-      bab,
-      mapel,
-      tingkat: String(tingkat),
-      ringkasan,
-      video_url,
-      file_url,
-      guru_uid: user.uid,
-      guru_nama: user.nama,
-      created_at: new Date().toISOString()
-    });
-    document.getElementById("formGuruMateri").reset();
-    await refreshGuruData();
-    showToast("Materi berhasil diterbitkan.", "success");
+    if (editingMateriId) {
+      await fsUpdateDoc("materi", editingMateriId, {
+        judul,
+        bab,
+        mapel,
+        tingkat: String(tingkat),
+        rombel,
+        ringkasan,
+        video_url,
+        file_url,
+        updated_at: new Date().toISOString()
+      });
+      cancelEditMateri();
+      await refreshGuruData();
+      showToast("Materi berhasil diperbarui.", "success");
+    } else {
+      const id = `${school.school_id}_MAT_${Date.now()}`;
+      await fsSetDoc("materi", id, {
+        id,
+        school_id: school.school_id,
+        judul,
+        bab,
+        mapel,
+        tingkat: String(tingkat),
+        rombel,
+        ringkasan,
+        video_url,
+        file_url,
+        guru_uid: user.uid,
+        guru_nama: user.nama,
+        created_at: new Date().toISOString()
+      });
+      document.getElementById("formGuruMateri").reset();
+      await refreshGuruData();
+      showToast("Materi berhasil diterbitkan.", "success");
+    }
   } catch (err) {
     hideLoading();
     showToast("Gagal menyimpan materi: " + err.message, "error");
@@ -178,6 +243,7 @@ export async function deleteGuruMateri(id) {
   showLoading("Menghapus...");
   try {
     await fsDeleteDoc("materi", id);
+    if (editingMateriId === id) cancelEditMateri();
     await refreshGuruData();
     showToast("Materi dihapus.", "success");
   } catch (err) {
@@ -200,7 +266,7 @@ function renderGuruUjian(list) {
       return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between gap-3">
         <div>
           <div class="flex items-center justify-between gap-2 mb-1.5">
-            <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold">Kelas ${escapeHtml(u.tingkat)} • ${escapeHtml(u.mapel)}</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold">Kelas ${escapeHtml(u.tingkat)}${u.rombel ? ` (${escapeHtml(u.rombel)})` : ""} • ${escapeHtml(u.mapel)}</span>
             <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${u.aktif ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}">
               ${u.aktif ? "AKTIF" : "DRAFT"}
             </span>
@@ -228,6 +294,7 @@ export async function saveGuruUjian(e) {
   const judul = document.getElementById("guruUjJudul").value.trim();
   const mapel = document.getElementById("guruUjMapel").value;
   const tingkat = document.getElementById("guruUjTingkat").value;
+  const rombel = document.getElementById("guruUjRombel")?.value || "";
   const durasi = Number(document.getElementById("guruUjDurasi").value || 60);
   const token = document.getElementById("guruUjToken").value.trim().toUpperCase();
   const acak = document.getElementById("guruUjAcak").checked;
@@ -241,9 +308,9 @@ export async function saveGuruUjian(e) {
       id,
       school_id: school.school_id,
       judul,
-      bab,
       mapel,
       tingkat: String(tingkat),
+      rombel,
       durasi_menit: durasi,
       token,
       acak_soal: acak,
@@ -300,6 +367,7 @@ export function openSoalBuilder(ujianId) {
   const statusEl = document.getElementById("scanSoalStatus");
   if (statusEl) statusEl.innerText = "";
 
+  cancelEditBuilderSoal();
   editingUjianSoal = JSON.parse(JSON.stringify(ujian.soal || []));
   renderBuilderSoalList();
   openModal("modalSoalBuilder");
@@ -334,7 +402,10 @@ function renderBuilderSoalList() {
       return `<div class="p-3 rounded-xl border border-slate-200 bg-slate-50/70">
         <div class="flex items-center justify-between mb-1">
           <span class="text-xs font-bold text-blue-700">#${idx + 1} • ${escapeHtml(s.tipe || "PG")}</span>
-          <button onclick="removeBuilderSoal(${idx})" class="text-xs text-rose-600 hover:underline font-semibold">Hapus</button>
+          <div class="flex items-center gap-2">
+            <button onclick="editBuilderSoal(${idx})" class="text-xs text-blue-600 hover:underline font-semibold">Edit</button>
+            <button onclick="removeBuilderSoal(${idx})" class="text-xs text-rose-600 hover:underline font-semibold">Hapus</button>
+          </div>
         </div>
         <div class="text-sm text-slate-800 math-target">${escapeHtml(s.pertanyaan)}</div>
         ${extraHtml}
@@ -347,6 +418,45 @@ function renderBuilderSoalList() {
     })
     .join("");
   renderMathInElementSafe(box);
+}
+
+export function editBuilderSoal(idx) {
+  const s = editingUjianSoal[idx];
+  if (!s) return;
+  editingSoalIdx = idx;
+  document.getElementById("soalTipe").value = normalizeTipe(s.tipe);
+  document.getElementById("soalTanya").value = s.pertanyaan || "";
+
+  let opsiText = "";
+  if (s.tipe === "MENJODOHKAN" && Array.isArray(s.pasangan)) {
+    opsiText = s.pasangan.map(p => `${p.kiri} = ${p.kanan}`).join("\n");
+  } else if (s.tipe === "MENGURUTKAN" && Array.isArray(s.urutan)) {
+    opsiText = s.urutan.join("\n");
+  } else if (Array.isArray(s.opsi)) {
+    opsiText = s.opsi.join("\n");
+  }
+  document.getElementById("soalOpsi").value = opsiText;
+  document.getElementById("soalKunci").value = Array.isArray(s.kunci) ? s.kunci.join(",") : (s.kunci || "");
+
+  const btnAdd = document.getElementById("btnAddManualSoal");
+  if (btnAdd) btnAdd.innerText = "Simpan Perubahan Soal";
+  const btnCancel = document.getElementById("btnCancelEditSoal");
+  if (btnCancel) btnCancel.classList.remove("hidden");
+}
+
+export function cancelEditBuilderSoal() {
+  editingSoalIdx = null;
+  const tanyaEl = document.getElementById("soalTanya");
+  const opsiEl = document.getElementById("soalOpsi");
+  const kunciEl = document.getElementById("soalKunci");
+  if (tanyaEl) tanyaEl.value = "";
+  if (opsiEl) opsiEl.value = "";
+  if (kunciEl) kunciEl.value = "";
+
+  const btnAdd = document.getElementById("btnAddManualSoal");
+  if (btnAdd) btnAdd.innerText = "+ Tambah ke Daftar";
+  const btnCancel = document.getElementById("btnCancelEditSoal");
+  if (btnCancel) btnCancel.classList.add("hidden");
 }
 
 export function addManualSoal() {
@@ -382,21 +492,34 @@ export function addManualSoal() {
     if (urutan.length < 2) return showToast("Isi minimal 2 item urutan yang benar (1 baris per item).", "error");
   }
 
-  editingUjianSoal.push({
-    id: `S_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    tipe,
-    pertanyaan,
-    opsi,
-    pasangan,
-    urutan,
-    kunci
-  });
-
-  document.getElementById("soalTanya").value = "";
-  document.getElementById("soalOpsi").value = "";
-  document.getElementById("soalKunci").value = "";
-  renderBuilderSoalList();
-  showToast("Soal ditambahkan ke daftar (jangan lupa klik Simpan Paket Soal).", "info");
+  if (editingSoalIdx !== null && editingUjianSoal[editingSoalIdx]) {
+    const existing = editingUjianSoal[editingSoalIdx];
+    editingUjianSoal[editingSoalIdx] = {
+      ...existing,
+      tipe,
+      pertanyaan,
+      opsi,
+      pasangan,
+      urutan,
+      kunci
+    };
+    cancelEditBuilderSoal();
+    renderBuilderSoalList();
+    showToast("Soal diperbarui di daftar (klik 'Simpan Paket Soal' untuk menyimpan permanen).", "info");
+  } else {
+    editingUjianSoal.push({
+      id: `S_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      tipe,
+      pertanyaan,
+      opsi,
+      pasangan,
+      urutan,
+      kunci
+    });
+    cancelEditBuilderSoal();
+    renderBuilderSoalList();
+    showToast("Soal ditambahkan ke daftar (jangan lupa klik Simpan Paket Soal).", "info");
+  }
 }
 
 function toSuperscript(str) {
@@ -757,6 +880,7 @@ export async function scanSoalFromFile() {
 
 export function removeBuilderSoal(idx) {
   editingUjianSoal.splice(idx, 1);
+  if (editingSoalIdx === idx) cancelEditBuilderSoal();
   renderBuilderSoalList();
 }
 
@@ -775,16 +899,27 @@ export async function saveBuilderSoal() {
   }
 }
 
-// ================= REKAP NILAI & EXPORT CSV =================
+// ================= REKAP NILAI, KOREKSI ESSAY & EXPORT CSV =================
 export function renderGuruNilai(list = guruNilai) {
   const tbody = document.getElementById("guruNilaiTable");
   if (!tbody) return;
 
   const filterUjian = document.getElementById("guruFilterUjianNilai")?.value || "";
-  const filtered = filterUjian ? list.filter(n => n.ujian_id === filterUjian) : list;
+  const q = (document.getElementById("guruSearchNilai")?.value || "").trim().toLowerCase();
+
+  const filtered = list.filter(n => {
+    const matchUj = !filterUjian || n.ujian_id === filterUjian;
+    const matchQ =
+      !q ||
+      (n.siswa_nama || "").toLowerCase().includes(q) ||
+      (n.nisn || "").toLowerCase().includes(q) ||
+      (n.rombel || "").toLowerCase().includes(q) ||
+      (n.ujian_judul || "").toLowerCase().includes(q);
+    return matchUj && matchQ;
+  });
 
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400 text-sm">Belum ada data nilai siswa.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400 text-sm">Belum ada data nilai siswa yang sesuai.</td></tr>`;
     return;
   }
 
@@ -796,9 +931,75 @@ export function renderGuruNilai(list = guruNilai) {
         <td class="py-2.5 px-3 text-xs text-slate-700">${escapeHtml(n.ujian_judul)}</td>
         <td class="py-2.5 px-3 text-sm font-extrabold text-blue-700">${Number(n.skor || 0)}</td>
         <td class="py-2.5 px-3 text-xs text-slate-500">${new Date(n.submitted_at).toLocaleString("id-ID")}</td>
+        <td class="py-2.5 px-3 text-right">
+          <button onclick="openKoreksiEssay('${escapeHtml(n.id)}')" class="px-3 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100">
+            ${n.has_essay ? "Koreksi Essay" : "Detail"}
+          </button>
+        </td>
       </tr>`
     )
     .join("");
+}
+
+export function openKoreksiEssay(nilaiId) {
+  const nilai = guruNilai.find(n => n.id === nilaiId);
+  if (!nilai) return;
+  const ujian = guruUjian.find(u => u.id === nilai.ujian_id);
+
+  document.getElementById("essayNilaiId").value = nilaiId;
+  document.getElementById("essaySiswaName").innerText = `${nilai.siswa_nama} — ${nilai.ujian_judul}`;
+  document.getElementById("essayNewSkor").value = Number(nilai.skor || 0);
+
+  const box = document.getElementById("essayAnswersList");
+  const soalArr = ujian?.soal || [];
+  const jawabanObj = nilai.jawaban || {};
+
+  if (soalArr.length === 0) {
+    box.innerHTML = `<p class="text-xs text-slate-400">Data soal ujian tidak tersedia.</p>`;
+  } else {
+    box.innerHTML = soalArr
+      .map((s, idx) => {
+        const ans = jawabanObj[s.id];
+        let ansStr = "-";
+        if (Array.isArray(ans)) ansStr = ans.join(", ");
+        else if (ans && typeof ans === "object") ansStr = Object.entries(ans).map(([k, v]) => `${Number(k) + 1}: ${v}`).join("; ");
+        else if (ans !== undefined && ans !== "") ansStr = String(ans);
+
+        const isEssay = s.tipe === "ESSAY";
+        return `<div class="p-3 rounded-xl border ${isEssay ? "border-blue-300 bg-blue-50/50" : "border-slate-200 bg-slate-50"} space-y-1">
+          <p class="text-[11px] font-bold ${isEssay ? "text-blue-700" : "text-slate-500"}">#${idx + 1} (${escapeHtml(s.tipe || "PG")})</p>
+          <p class="text-xs font-semibold text-slate-800">${escapeHtml(s.pertanyaan)}</p>
+          <p class="text-xs text-slate-700 bg-white p-2 rounded-lg border border-slate-200"><b>Jawaban Siswa:</b> ${escapeHtml(ansStr)}</p>
+          ${!isEssay && s.kunci ? `<p class="text-[11px] text-emerald-700 font-semibold">Kunci: ${escapeHtml(Array.isArray(s.kunci) ? s.kunci.join(", ") : s.kunci)}</p>` : ""}
+        </div>`;
+      })
+      .join("");
+  }
+
+  openModal("modalKoreksiEssay");
+}
+
+export async function saveKoreksiEssay(e) {
+  e.preventDefault();
+  const nilaiId = document.getElementById("essayNilaiId").value;
+  const newSkor = Number(document.getElementById("essayNewSkor").value);
+  if (!nilaiId || Number.isNaN(newSkor) || newSkor < 0 || newSkor > 100) {
+    return showToast("Masukkan nilai akhir antara 0 hingga 100.", "error");
+  }
+
+  showLoading("Menyimpan nilai akhir...");
+  try {
+    await fsUpdateDoc("nilai_ujian", nilaiId, {
+      skor: newSkor,
+      koreksi_at: new Date().toISOString()
+    });
+    closeModal("modalKoreksiEssay");
+    await refreshGuruData();
+    showToast("Nilai ujian berhasil diperbarui.", "success");
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal memperbarui nilai: " + err.message, "error");
+  }
 }
 
 export function exportGuruNilaiCSV() {
@@ -825,7 +1026,6 @@ export function exportGuruNilaiCSV() {
   URL.revokeObjectURL(url);
 }
 
-
 // ================= TUGAS / ASSIGNMENT =================
 function renderGuruTugas(list, subs) {
   const box = document.getElementById("guruTugasList");
@@ -839,7 +1039,7 @@ function renderGuruTugas(list, subs) {
         return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between gap-3">
           <div>
             <div class="flex items-center justify-between mb-1.5">
-              <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold">Kelas ${escapeHtml(t.tingkat)} • ${escapeHtml(t.mapel)}</span>
+              <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold">Kelas ${escapeHtml(t.tingkat)}${t.rombel ? ` (${escapeHtml(t.rombel)})` : ""} • ${escapeHtml(t.mapel)}</span>
               <button onclick="deleteGuruTugas('${escapeHtml(t.id)}')" class="text-xs text-rose-600 hover:underline font-semibold">Hapus</button>
             </div>
             <h4 class="font-bold text-slate-900 text-sm">${escapeHtml(t.judul)}</h4>
@@ -885,6 +1085,7 @@ export async function saveGuruTugas(e) {
   const judul = document.getElementById("guruTgsJudul").value.trim();
   const mapel = document.getElementById("guruTgsMapel").value;
   const tingkat = document.getElementById("guruTgsTingkat").value;
+  const rombel = document.getElementById("guruTgsRombel")?.value || "";
   const tenggat = document.getElementById("guruTgsTenggat").value;
   const instruksi = document.getElementById("guruTgsInstruksi").value.trim();
   if (!judul) return showToast("Judul tugas wajib diisi.", "error");
@@ -898,6 +1099,7 @@ export async function saveGuruTugas(e) {
       judul,
       mapel,
       tingkat: String(tingkat),
+      rombel,
       tenggat,
       instruksi,
       guru_uid: user.uid,
@@ -926,16 +1128,33 @@ export async function deleteGuruTugas(id) {
   }
 }
 
-export async function nilaiTugasSiswa(subId) {
-  const nilai = prompt("Masukkan nilai (0–100):");
-  if (nilai === null) return;
-  const catatan = prompt("Catatan/komentar untuk siswa (opsional):") || "";
+export function nilaiTugasSiswa(subId) {
+  const sub = guruTugasSubs.find(s => s.id === subId);
+  if (!sub) return;
+  document.getElementById("nilaiTugasSubId").value = subId;
+  document.getElementById("nilaiTugasSiswaName").innerText = `${sub.siswa_nama} — ${sub.tugas_judul}`;
+  document.getElementById("nilaiTugasSkor").value = sub.nilai !== undefined && sub.nilai !== "" ? sub.nilai : "";
+  document.getElementById("nilaiTugasCatatan").value = sub.catatan_guru || "";
+  openModal("modalNilaiTugas");
+}
+
+export async function submitNilaiTugas(e) {
+  e.preventDefault();
+  const subId = document.getElementById("nilaiTugasSubId").value;
+  const nilai = Number(document.getElementById("nilaiTugasSkor").value);
+  const catatan = document.getElementById("nilaiTugasCatatan").value.trim();
+
+  if (!subId || Number.isNaN(nilai) || nilai < 0 || nilai > 100) {
+    return showToast("Masukkan nilai antara 0 hingga 100.", "error");
+  }
+
   showLoading("Menyimpan nilai tugas...");
   try {
     await fsUpdateDoc("pengumpulan_tugas", subId, {
-      nilai: Number(nilai),
+      nilai,
       catatan_guru: catatan
     });
+    closeModal("modalNilaiTugas");
     await refreshGuruData();
     showToast("Nilai tugas disimpan.", "success");
   } catch (err) {
@@ -948,20 +1167,27 @@ Object.assign(window, {
   saveGuruTugas,
   deleteGuruTugas,
   nilaiTugasSiswa,
+  submitNilaiTugas,
   loadGuruDashboard,
   refreshGuruData,
   switchGuruTab,
   saveGuruMateri,
+  editGuruMateri,
+  cancelEditMateri,
   deleteGuruMateri,
   saveGuruUjian,
   toggleUjianAktif,
   deleteGuruUjian,
   openSoalBuilder,
+  editBuilderSoal,
+  cancelEditBuilderSoal,
   addManualSoal,
   importAikenUniversal,
   scanSoalFromFile,
   removeBuilderSoal,
   saveBuilderSoal,
   renderGuruNilai,
+  openKoreksiEssay,
+  saveKoreksiEssay,
   exportGuruNilaiCSV
 });

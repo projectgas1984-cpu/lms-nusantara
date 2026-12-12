@@ -65,8 +65,8 @@ export async function refreshAdminData() {
     renderAdminChart(school.jenjang, siswa);
     renderAdminRombel(school.rombel || []);
     renderAdminMapel(mapel);
-    renderAdminGuru(guru);
-    renderAdminSiswa(siswa);
+    renderAdminGuru();
+    renderAdminSiswa();
     hideLoading();
   } catch (err) {
     hideLoading();
@@ -252,11 +252,16 @@ export async function deleteAdminMapel(docId) {
   }
 }
 
-function renderAdminGuru(list) {
+export function renderAdminGuru() {
   const tbody = document.getElementById("admGuruTable");
   if (!tbody) return;
+  const q = (document.getElementById("admSearchGuru")?.value || "").trim().toLowerCase();
+  const list = adminUsers
+    .filter(u => u.role === "GURU")
+    .filter(g => !q || `${g.nama} ${g.email} ${g.mapel_ampu}`.toLowerCase().includes(q));
+
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" class="py-5 text-center text-slate-400 text-sm">Belum ada akun guru.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" class="py-5 text-center text-slate-400 text-sm">Tidak ada data guru.</td></tr>`;
     return;
   }
   tbody.innerHTML = list
@@ -266,21 +271,27 @@ function renderAdminGuru(list) {
         <td class="py-2.5 px-3 text-sm font-semibold text-slate-800">${escapeHtml(g.nama)}</td>
         <td class="py-2.5 px-3 text-xs text-slate-600">${escapeHtml(g.email)}</td>
         <td class="py-2.5 px-3 text-xs text-blue-700 font-medium">${escapeHtml(g.mapel_ampu || "Umum")}</td>
-        <td class="py-2.5 px-3 text-right">
+        <td class="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
           <button onclick="toggleUserStatus('${escapeHtml(g.uid)}', '${locked ? "AKTIF" : "TERKUNCI"}')" class="text-xs font-semibold px-2.5 py-1 rounded-lg ${locked ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}">
             ${locked ? "Aktifkan" : "Kunci"}
           </button>
+          <button onclick="deleteAdminUser('${escapeHtml(g.uid)}', '${escapeHtml(g.nama)}')" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600">Hapus</button>
         </td>
       </tr>`;
     })
     .join("");
 }
 
-function renderAdminSiswa(list) {
+export function renderAdminSiswa() {
   const tbody = document.getElementById("admSiswaTable");
   if (!tbody) return;
+  const q = (document.getElementById("admSearchSiswa")?.value || "").trim().toLowerCase();
+  const list = adminUsers
+    .filter(u => u.role === "SISWA")
+    .filter(s => !q || `${s.nisn} ${s.nama} ${s.tingkat} ${s.rombel}`.toLowerCase().includes(q));
+
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="py-5 text-center text-slate-400 text-sm">Belum ada akun siswa.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="py-5 text-center text-slate-400 text-sm">Tidak ada data siswa.</td></tr>`;
     return;
   }
   tbody.innerHTML = list
@@ -291,14 +302,28 @@ function renderAdminSiswa(list) {
         <td class="py-2.5 px-3 text-sm font-semibold text-slate-800">${escapeHtml(s.nama)}</td>
         <td class="py-2.5 px-3 text-xs text-slate-600">Kelas ${escapeHtml(s.tingkat)} ${escapeHtml(s.rombel || "")}</td>
         <td class="py-2.5 px-3 text-xs font-semibold ${locked ? "text-rose-600" : "text-emerald-600"}">${escapeHtml(s.status || "AKTIF")}</td>
-        <td class="py-2.5 px-3 text-right">
+        <td class="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
           <button onclick="toggleUserStatus('${escapeHtml(s.uid)}', '${locked ? "AKTIF" : "TERKUNCI"}')" class="text-xs font-semibold px-2.5 py-1 rounded-lg ${locked ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}">
             ${locked ? "Aktifkan" : "Kunci"}
           </button>
+          <button onclick="deleteAdminUser('${escapeHtml(s.uid)}', '${escapeHtml(s.nama)}')" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600">Hapus</button>
         </td>
       </tr>`;
     })
     .join("");
+}
+
+export async function deleteAdminUser(uid, nama) {
+  if (!confirm(`Hapus akses akun "${nama}" dari sekolah ini?`)) return;
+  showLoading("Menghapus akun...");
+  try {
+    await fsDeleteDoc("users", uid);
+    await refreshAdminData();
+    showToast(`Akun ${nama} dihapus.`, "success");
+  } catch (err) {
+    hideLoading();
+    showToast("Gagal menghapus akun: " + err.message, "error");
+  }
 }
 
 export async function addAdminGuru(e) {
@@ -459,6 +484,9 @@ Object.assign(window, {
   loadPresetMapel,
   addAdminMapel,
   deleteAdminMapel,
+  renderAdminGuru,
+  renderAdminSiswa,
+  deleteAdminUser,
   addAdminGuru,
   addAdminSiswa,
   bulkImportSiswa,

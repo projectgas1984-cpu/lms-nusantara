@@ -1,6 +1,6 @@
 import { fsSetDoc, fsUpdateDoc } from "./firebase.js";
 import { getCurrentUser, getCurrentSchool } from "./auth.js";
-import { showLoading, hideLoading, showToast, showView, escapeHtml, renderMathInElementSafe } from "./ui.js";
+import { showLoading, hideLoading, showToast, showView, escapeHtml, renderMathInElementSafe, openModal, closeModal } from "./ui.js";
 
 let activeUjian = null;
 let soalList = [];
@@ -44,7 +44,6 @@ export function startCBT(ujian) {
     } catch (e) {}
   }
 
-  // Inisialisasi urutan acak untuk soal MENGURUTKAN jika belum dijawab
   soalList.forEach(s => {
     if (s.tipe === "MENGURUTKAN" && Array.isArray(s.urutan) && !Array.isArray(answers[s.id])) {
       answers[s.id] = [...s.urutan].sort(() => Math.random() - 0.5);
@@ -91,13 +90,22 @@ function updateTimerDisplay() {
   el.innerText = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+function isSoalAnswered(s) {
+  const val = answers[s.id];
+  return (
+    val !== undefined &&
+    val !== "" &&
+    (!Array.isArray(val) || val.length > 0) &&
+    (typeof val !== "object" || Object.keys(val).length > 0)
+  );
+}
+
 function renderCBTNav() {
   const nav = document.getElementById("cbtNavGrid");
   if (!nav) return;
   nav.innerHTML = soalList
     .map((s, idx) => {
-      const val = answers[s.id];
-      const answered = val !== undefined && val !== "" && (!Array.isArray(val) || val.length > 0) && (typeof val !== "object" || Object.keys(val).length > 0);
+      const answered = isSoalAnswered(s);
       const isCurrent = idx === currentIdx;
       const isRagu = raguMap[s.id];
 
@@ -137,7 +145,8 @@ function renderCBTQuestion() {
       .join("");
   } else if (s.tipe === "PGK" || s.tipe === "PGK_MCMA") {
     const arr = Array.isArray(curAns) ? curAns : [];
-    ansBox.innerHTML = `<p class="text-xs text-blue-700 font-semibold mb-2">Pilih satu atau lebih jawaban yang benar:</p>` +
+    ansBox.innerHTML =
+      `<p class="text-xs text-blue-700 font-semibold mb-2">Pilih satu atau lebih jawaban yang benar:</p>` +
       (s.opsi || [])
         .map((opt, idx) => {
           const letter = String.fromCharCode(65 + idx);
@@ -151,7 +160,8 @@ function renderCBTQuestion() {
   } else if (s.tipe === "MENJODOHKAN" && Array.isArray(s.pasangan)) {
     const mapAns = curAns && typeof curAns === "object" ? curAns : {};
     const kananList = [...s.pasangan.map(p => p.kanan)].sort();
-    ansBox.innerHTML = `<p class="text-xs text-blue-700 font-semibold mb-2">Pasangkan setiap pernyataan dengan jawaban yang sesuai:</p>` +
+    ansBox.innerHTML =
+      `<p class="text-xs text-blue-700 font-semibold mb-2">Pasangkan setiap pernyataan dengan jawaban yang sesuai:</p>` +
       s.pasangan
         .map((p, idx) => {
           const selected = mapAns[idx] || "";
@@ -166,7 +176,8 @@ function renderCBTQuestion() {
         .join("");
   } else if (s.tipe === "MENGURUTKAN" && Array.isArray(s.urutan)) {
     const arr = Array.isArray(curAns) ? curAns : [...s.urutan];
-    ansBox.innerHTML = `<p class="text-xs text-blue-700 font-semibold mb-2">Susun item di bawah ini menjadi urutan yang benar menggunakan tombol panah:</p>` +
+    ansBox.innerHTML =
+      `<p class="text-xs text-blue-700 font-semibold mb-2">Susun item di bawah ini menjadi urutan yang benar menggunakan tombol panah:</p>` +
       arr
         .map(
           (item, idx) => `<div class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-white">
@@ -249,18 +260,37 @@ export function nextCBT() {
 }
 
 export async function submitCBT(auto = false) {
-  if (!auto && !confirm("Yakin ingin mengakhiri ujian dan mengirim jawaban?")) return;
+  if (!auto) {
+    const answeredCount = soalList.filter(s => isSoalAnswered(s)).length;
+    const summaryEl = document.getElementById("confirmCBTSummary");
+    if (summaryEl) {
+      summaryEl.innerText = `Anda telah menjawab ${answeredCount} dari ${soalList.length} soal. Setelah dikirim, jawaban tidak dapat diubah lagi.`;
+    }
+    openModal("modalConfirmCBT");
+    return;
+  }
+  await executeSubmitCBT();
+}
 
+export async function confirmAndSubmitCBT() {
+  closeModal("modalConfirmCBT");
+  await executeSubmitCBT();
+}
+
+async function executeSubmitCBT() {
   stopCBTTimer();
   const user = getCurrentUser();
   const school = getCurrentSchool();
 
   let benar = 0;
   let gradable = 0;
+  let hasEssay = false;
 
   soalList.forEach(s => {
     const ans = answers[s.id];
-    if (s.tipe === "PG" || s.tipe === "BENAR_SALAH" || s.tipe === "ISIAN") {
+    if (s.tipe === "ESSAY") {
+      hasEssay = true;
+    } else if (s.tipe === "PG" || s.tipe === "BENAR_SALAH" || s.tipe === "ISIAN") {
       gradable++;
       if (String(ans || "").trim().toUpperCase() === String(s.kunci || "").trim().toUpperCase()) {
         benar++;
@@ -296,6 +326,7 @@ export async function submitCBT(auto = false) {
       nisn: user.nisn || "",
       siswa_nama: user.nama,
       skor,
+      has_essay: hasEssay,
       jawaban: answers,
       submitted_at: new Date().toISOString()
     });
@@ -306,7 +337,12 @@ export async function submitCBT(auto = false) {
 
     localStorage.removeItem(getStorageKey(activeUjian.id));
     hideLoading();
-    showToast(`Ujian selesai! Nilai Anda: ${skor}`, "success");
+    showToast(
+      hasEssay
+        ? `Ujian selesai! Nilai sementara (non-essay): ${skor}. Guru akan mengoreksi jawaban essay.`
+        : `Ujian selesai! Nilai Anda: ${skor}`,
+      "success"
+    );
     await window.loadSiswaDashboard();
   } catch (err) {
     hideLoading();
@@ -325,5 +361,6 @@ Object.assign(window, {
   jumpCBT,
   prevCBT,
   nextCBT,
-  submitCBT
+  submitCBT,
+  confirmAndSubmitCBT
 });

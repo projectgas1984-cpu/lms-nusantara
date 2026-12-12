@@ -1,6 +1,7 @@
 import {
   isFirebaseConfigured,
   authRegisterPrimary,
+  authSendVerification,
   authLoginPrimary,
   authLogoutPrimary,
   onAuthChanged,
@@ -12,6 +13,9 @@ import { showLoading, hideLoading, showToast, showView } from "./ui.js";
 let currentUser = null;
 let currentSchool = null;
 let isRegistering = false;
+let captchaAnswer = 7;
+
+const PENDING_REG_KEY = "lms_pending_school_reg";
 
 export function getCurrentUser() {
   return currentUser;
@@ -32,6 +36,16 @@ export function makeStudentAuthEmail(schoolCode, nisn) {
   return `${cleanNisn}@${cleanSchool}.lms.local`;
 }
 
+export function refreshRegCaptcha() {
+  const a = Math.floor(Math.random() * 8) + 2;
+  const b = Math.floor(Math.random() * 8) + 1;
+  captchaAnswer = a + b;
+  const label = document.getElementById("regCaptchaLabel");
+  if (label) label.innerText = `Keamanan Anti-Bot: Berapa ${a} + ${b}?`;
+  const inp = document.getElementById("regCaptchaInput");
+  if (inp) inp.value = "";
+}
+
 export function switchAuthTab(tab) {
   const tabs = ["SISWA", "GURU", "DAFTAR"];
   tabs.forEach(t => {
@@ -45,12 +59,23 @@ export function switchAuthTab(tab) {
         : "py-2.5 text-xs sm:text-sm font-semibold rounded-xl text-slate-500 hover:text-blue-600 transition";
     }
   });
+  if (tab === "DAFTAR") refreshRegCaptcha();
 }
 
 export async function handleRegisterSchool(e) {
   e.preventDefault();
   if (!isFirebaseConfigured()) {
     return showToast("Konfigurasi Firebase di js/config.js belum diisi.", "error");
+  }
+
+  // Honeypot check (harus kosong)
+  const honeypot = document.getElementById("regHoneypot")?.value || "";
+  if (honeypot) return;
+
+  const userCaptcha = Number(document.getElementById("regCaptchaInput")?.value || 0);
+  if (userCaptcha !== captchaAnswer) {
+    refreshRegCaptcha();
+    return showToast("Jawaban hitungan anti-bot salah. Coba lagi.", "error");
   }
 
   const namaSekolah = document.getElementById("regNamaSekolah").value.trim();
@@ -63,14 +88,14 @@ export async function handleRegisterSchool(e) {
   if (!namaSekolah || !kodeSekolah || !namaAdmin || !email || !password) {
     return showToast("Semua kolom wajib diisi.", "error");
   }
-  if (kodeSekolah.length < 4) {
-    return showToast("Kode Sekolah minimal 4 karakter (huruf/angka).", "error");
+  if (kodeSekolah.length < 4 || kodeSekolah.length > 20) {
+    return showToast("Kode Sekolah harus 4–20 karakter (huruf/angka).", "error");
   }
   if (password.length < 6) {
     return showToast("Password minimal 6 karakter.", "error");
   }
 
-  showLoading("Mendaftarkan sekolah baru...");
+  showLoading("Mengirim email verifikasi...");
   isRegistering = true;
   try {
     const existingSchool = await fsGetDoc("schools", kodeSekolah);
@@ -80,39 +105,28 @@ export async function handleRegisterSchool(e) {
     }
 
     const fbUser = await authRegisterPrimary(email, password);
-    const now = new Date().toISOString();
+    await authSendVerification(fbUser);
 
-    const schoolData = {
-      school_id: kodeSekolah,
-      nama: namaSekolah,
-      jenjang,
-      rombel: [],
-      status: "AKTIF",
-      owner_uid: fbUser.uid,
-      created_at: now
-    };
+    localStorage.setItem(
+      PENDING_REG_KEY,
+      JSON.stringify({
+        kodeSekolah,
+        namaSekolah,
+        jenjang,
+        namaAdmin,
+        email
+      })
+    );
 
-    const userData = {
-      uid: fbUser.uid,
-      school_id: kodeSekolah,
-      role: "ADMIN",
-      nama: namaAdmin,
-      email,
-      status: "AKTIF",
-      created_at: now
-    };
-
-    await fsSetDoc("schools", kodeSekolah, schoolData, false);
-    await fsSetDoc("users", fbUser.uid, userData, false);
-
-    setCurrentSession({ id: fbUser.uid, ...userData }, { id: kodeSekolah, ...schoolData });
+    await authLogoutPrimary();
     hideLoading();
-    showToast("Sekolah berhasil didaftarkan!", "success");
-    await window.loadAdminDashboard();
+    document.getElementById("formAuthDAFTAR").reset();
+    switchAuthTab("GURU");
+    showToast("Link verifikasi dikirim ke email Anda! Klik link di Inbox/Spam, lalu masuk di tab Guru/Admin.", "success");
   } catch (err) {
     hideLoading();
     let msg = err.message;
-    if (err.code === "auth/email-already-in-use") msg = "Email sudah terdaftar. Gunakan email lain atau masuk.";
+    if (err.code === "auth/email-already-in-use") msg = "Email sudah terdaftar. Silakan masuk di tab Guru/Admin.";
     showToast("Gagal mendaftar: " + msg, "error");
   } finally {
     isRegistering = false;
@@ -130,12 +144,54 @@ export async function handleLoginGuru(e) {
   if (!email || !password) return showToast("Email dan Password wajib diisi.", "error");
 
   showLoading("Memverifikasi akun...");
+  isRegistering = true;
   try {
     const fbUser = await authLoginPrimary(email, password);
+
+    // Cek apakah ini akun Admin baru yang baru saja memverifikasi emailnya
+    let userDoc = await fsGetDoc("users", fbUser.uid);
+    if (!userDoc) {
+      if (!fbUser.emailVerified) {
+        await authSendVerification(fbUser).catch(() => {});
+        await authLogoutPrimary();
+        hideLoading();
+        return showToast("Email belum diverifikasi. Cek Inbox/Spam untuk klik link verifikasi.", "warn");
+      }
+
+      const pendingRaw = localStorage.getItem(PENDING_REG_KEY);
+      if (pendingRaw) {
+        const p = JSON.parse(pendingRaw);
+        if (p.email.toLowerCase() === email.toLowerCase()) {
+          const now = new Date().toISOString();
+          await fsSetDoc("schools", p.kodeSekolah, {
+            school_id: p.kodeSekolah,
+            nama: p.namaSekolah,
+            jenjang: p.jenjang,
+            rombel: [],
+            status: "AKTIF",
+            owner_uid: fbUser.uid,
+            created_at: now
+          }, false);
+          await fsSetDoc("users", fbUser.uid, {
+            uid: fbUser.uid,
+            school_id: p.kodeSekolah,
+            role: "ADMIN",
+            nama: p.namaAdmin,
+            email: p.email,
+            status: "AKTIF",
+            created_at: now
+          }, false);
+          localStorage.removeItem(PENDING_REG_KEY);
+        }
+      }
+    }
+
     await routeAuthenticatedUser(fbUser);
   } catch (err) {
     hideLoading();
     showToast("Login gagal: periksa kembali Email dan Password.", "error");
+  } finally {
+    isRegistering = false;
   }
 }
 

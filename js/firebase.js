@@ -3,6 +3,7 @@ import {
   getAuth,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  sendEmailVerification,
   signOut,
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
@@ -27,7 +28,6 @@ const app = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 
-// Secondary app khusus agar Admin bisa membuat akun Guru/Siswa tanpa ter-logout
 const secondaryApp = initializeApp(FIREBASE_CONFIG, "SecondaryAuthApp");
 const secondaryAuth = getAuth(secondaryApp);
 
@@ -43,6 +43,10 @@ export function isFirebaseConfigured() {
 export async function authRegisterPrimary(email, password) {
   const cred = await createUserWithEmailAndPassword(auth, email, password);
   return cred.user;
+}
+
+export async function authSendVerification(user) {
+  await sendEmailVerification(user);
 }
 
 export async function authLoginPrimary(email, password) {
