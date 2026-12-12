@@ -73,4 +73,46 @@ export function closeModal(modalId) {
   if (el) el.classList.add("hidden");
 }
 
+export function getIndonesianGreeting() {
+  const h = new Date().getHours();
+  if (h < 11) return "Selamat Pagi";
+  if (h < 15) return "Selamat Siang";
+  if (h < 18) return "Selamat Sore";
+  return "Selamat Malam";
+}
+
+export function getIndonesianDateLabel() {
+  return new Date().toLocaleDateString("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  }).toUpperCase();
+}
+
+export function getInitials(name = "") {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "LN";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+export function applyV20Header(prefix, userName) {
+  const greetEl = document.getElementById(`${prefix}Greeting`);
+  const nameEl = document.getElementById(`${prefix}GreetingName`);
+  const dateEl = document.getElementById(`${prefix}DateLabel`);
+  const avatarEl = document.getElementById(`${prefix}Avatar`);
+  if (greetEl) greetEl.innerText = getIndonesianGreeting();
+  if (nameEl) nameEl.innerText = userName || "Pengguna";
+  if (dateEl) dateEl.innerText = getIndonesianDateLabel();
+  if (avatarEl) avatarEl.innerText = getInitials(userName);
+}
+
+export function setV20NavButtonState(btn, active) {
+  if (!btn) return;
+  btn.className = active
+    ? "w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-gradient-to-r from-blue-500 to-blue-600 text-white shadow-lg shadow-blue-500/25 whitespace-nowrap transition"
+    : "w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-300 hover:bg-white/10 hover:text-white whitespace-nowrap transition";
+}
+
 Object.assign(window, { openModal, closeModal });

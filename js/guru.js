@@ -6,7 +6,7 @@ import {
 } from "./firebase.js";
 import { getCurrentUser, getCurrentSchool } from "./auth.js";
 import { getTingkatList, getJenjangLabel } from "./presets.js";
-import { showLoading, hideLoading, showToast, showView, escapeHtml, renderMathInElementSafe, openModal, closeModal } from "./ui.js";
+import { showLoading, hideLoading, showToast, showView, escapeHtml, renderMathInElementSafe, openModal, closeModal, applyV20Header, setV20NavButtonState } from "./ui.js";
 
 let guruMapel = [];
 let guruMateri = [];
@@ -26,6 +26,7 @@ export async function loadGuruDashboard() {
   showView("viewGuru");
   document.getElementById("guruSchoolName").innerText = `${school.nama} (${getJenjangLabel(school.jenjang)})`;
   document.getElementById("guruUserName").innerText = user.nama;
+  applyV20Header("guru", user.nama);
 
   populateGuruTingkatSelects(school.jenjang);
   populateGuruRombelSelects(school.rombel || []);
@@ -72,6 +73,14 @@ export async function refreshGuruData() {
     guruUjian = ujian;
     guruNilai = nilai;
 
+    const bMat = document.getElementById("guruBadgeMateri");
+    if (bMat) bMat.innerText = materi.length;
+    const bTgs = document.getElementById("guruBadgeTugas");
+    if (bTgs) bTgs.innerText = tugas.length;
+    const bUj = document.getElementById("guruBadgeUjian");
+    if (bUj) bUj.innerText = ujian.filter(u => u.aktif).length;
+    const subEl = document.getElementById("guruGreetingSub");
+    if (subEl) subEl.innerText = `${materi.length} materi • ${tugasSubs.length} kiriman tugas • ${ujian.filter(u => u.aktif).length} ujian aktif`;
     populateGuruMapelSelects(mapel);
     renderGuruMateri(materi);
     renderGuruTugas(tugas, tugasSubs);
@@ -107,11 +116,7 @@ export function switchGuruTab(tab) {
     const btn = document.getElementById(`guruBtn${t}`);
     const active = t === tab;
     if (panel) panel.classList.toggle("hidden", !active);
-    if (btn) {
-      btn.className = active
-        ? "w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap transition"
-        : "w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition";
-    }
+    setV20NavButtonState(btn, active);
   });
 }
 

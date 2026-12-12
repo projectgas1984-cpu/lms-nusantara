@@ -8,7 +8,7 @@ import {
 } from "./firebase.js";
 import { getCurrentUser, getCurrentSchool, setCurrentSession, makeStudentAuthEmail } from "./auth.js";
 import { JENJANG_CONFIG, getTingkatList, getJenjangLabel } from "./presets.js";
-import { showLoading, hideLoading, showToast, showView, escapeHtml } from "./ui.js";
+import { showLoading, hideLoading, showToast, showView, escapeHtml, applyV20Header, setV20NavButtonState } from "./ui.js";
 
 let adminUsers = [];
 let adminMapel = [];
@@ -23,6 +23,7 @@ export async function loadAdminDashboard() {
   document.getElementById("adminSchoolName").innerText = school.nama;
   document.getElementById("adminSchoolCodeBadge").innerText = `Kode: ${school.school_id} • ${getJenjangLabel(school.jenjang)}`;
   document.getElementById("adminUserName").innerText = user.nama;
+  applyV20Header("adm", user.nama);
 
   populateAdminTingkatSelects(school.jenjang);
   await refreshAdminData();
@@ -61,6 +62,12 @@ export async function refreshAdminData() {
     document.getElementById("statAdmGuru").innerText = guru.length;
     document.getElementById("statAdmMapel").innerText = mapel.length;
     document.getElementById("statAdmRombel").innerText = (school.rombel || []).length;
+    const bAkun = document.getElementById("admBadgeAkun");
+    if (bAkun) bAkun.innerText = siswa.length + guru.length;
+    const bMapel = document.getElementById("admBadgeMapel");
+    if (bMapel) bMapel.innerText = mapel.length;
+    const subEl = document.getElementById("admGreetingSub");
+    if (subEl) subEl.innerText = `${siswa.length} siswa aktif • ${guru.length} guru • ${mapel.length} mata pelajaran`;
 
     renderAdminChart(school.jenjang, siswa);
     renderAdminRombel(school.rombel || []);
@@ -109,11 +116,7 @@ export function switchAdminTab(tab) {
     const btn = document.getElementById(`admBtn${t}`);
     const active = t === tab;
     if (panel) panel.classList.toggle("hidden", !active);
-    if (btn) {
-      btn.className = active
-        ? "w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap transition"
-        : "w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition";
-    }
+    setV20NavButtonState(btn, active);
   });
 }
 

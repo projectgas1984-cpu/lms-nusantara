@@ -1,7 +1,7 @@
 import { fsQuery, fsSetDoc } from "./firebase.js";
 import { getCurrentUser, getCurrentSchool } from "./auth.js";
 import { getJenjangLabel } from "./presets.js";
-import { showLoading, hideLoading, showToast, showView, escapeHtml, renderMathInElementSafe, openModal, closeModal } from "./ui.js";
+import { showLoading, hideLoading, showToast, showView, escapeHtml, renderMathInElementSafe, openModal, closeModal, applyV20Header, setV20NavButtonState } from "./ui.js";
 
 let siswaMateri = [];
 let siswaProgres = [];
@@ -27,6 +27,7 @@ export async function loadSiswaDashboard() {
   document.getElementById("siswaNamaHero").innerText = user.nama;
   document.getElementById("siswaKelasHero").innerText = `Kelas ${user.tingkat} ${user.rombel || ""}`.trim();
   document.getElementById("siswaBintang").innerText = Number(user.total_bintang || 0);
+  applyV20Header("siswa", user.nama);
 
   await refreshSiswaData();
 }
@@ -73,6 +74,14 @@ export async function refreshSiswaData() {
     siswaUjian = ujian.filter(u => matchRombel(u.rombel, user.rombel));
     siswaNilai = nilai;
 
+    const bMat = document.getElementById("siswaBadgeMateri");
+    if (bMat) bMat.innerText = siswaMateri.length;
+    const bTgs = document.getElementById("siswaBadgeTugas");
+    if (bTgs) bTgs.innerText = siswaTugas.length;
+    const bUj = document.getElementById("siswaBadgeUjian");
+    if (bUj) bUj.innerText = siswaUjian.length;
+    const subEl = document.getElementById("siswaGreetingSub");
+    if (subEl) subEl.innerText = `${siswaMateri.length} materi tersedia • ${siswaTugas.length} tugas • ${siswaUjian.length} ujian CBT aktif`;
     updateSiswaProgressBar();
     renderSiswaMateri(siswaMateri);
     renderSiswaTugas(siswaTugas, submissions);
@@ -106,11 +115,7 @@ export function switchSiswaTab(tab) {
     const btn = document.getElementById(`siswaBtn${t}`);
     const active = t === tab;
     if (panel) panel.classList.toggle("hidden", !active);
-    if (btn) {
-      btn.className = active
-        ? "w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap transition"
-        : "w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition";
-    }
+    setV20NavButtonState(btn, active);
   });
 }
 
