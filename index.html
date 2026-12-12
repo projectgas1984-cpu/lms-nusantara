@@ -39,19 +39,16 @@
       </div>
 
       <div class="p-6">
-        <!-- Peringatan Config Belum Diisi -->
         <div id="firebaseConfigWarning" class="hidden mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-          <b>Perhatian:</b> File <code>js/config.js</code> belum diisi konfigurasi Firebase Project baru Anda. Lihat <code>PANDUAN_SETUP.md</code>.
+          <b>Perhatian:</b> File <code>js/config.js</code> belum diisi konfigurasi Firebase Project baru Anda.
         </div>
 
-        <!-- Tabs -->
         <div class="grid grid-cols-3 gap-1.5 bg-slate-100 p-1.5 rounded-2xl mb-5">
           <button id="tabBtnSISWA" onclick="switchAuthTab('SISWA')" class="py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-white text-blue-700 shadow-sm transition">Siswa</button>
           <button id="tabBtnGURU" onclick="switchAuthTab('GURU')" class="py-2.5 text-xs sm:text-sm font-semibold rounded-xl text-slate-500 hover:text-blue-600 transition">Guru / Admin</button>
           <button id="tabBtnDAFTAR" onclick="switchAuthTab('DAFTAR')" class="py-2.5 text-xs sm:text-sm font-semibold rounded-xl text-slate-500 hover:text-blue-600 transition">Daftar Sekolah</button>
         </div>
 
-        <!-- Form Login Siswa -->
         <form id="formAuthSISWA" onsubmit="handleLoginSiswa(event)" class="space-y-3.5">
           <div>
             <label class="block text-xs font-bold text-slate-600 mb-1">Kode Sekolah</label>
@@ -70,7 +67,6 @@
           </button>
         </form>
 
-        <!-- Form Login Guru / Admin -->
         <form id="formAuthGURU" onsubmit="handleLoginGuru(event)" class="hidden space-y-3.5">
           <div>
             <label class="block text-xs font-bold text-slate-600 mb-1">Email Guru / Admin</label>
@@ -85,7 +81,6 @@
           </button>
         </form>
 
-        <!-- Form Daftar Sekolah Baru -->
         <form id="formAuthDAFTAR" onsubmit="handleRegisterSchool(event)" class="hidden space-y-3">
           <div>
             <label class="block text-xs font-bold text-slate-600 mb-1">Nama Sekolah</label>
@@ -125,31 +120,36 @@
     </div>
   </section>
 
-  <!-- ==================== 2. VIEW ADMIN SEKOLAH ==================== -->
-  <section id="viewAdmin" class="hidden min-h-screen pb-12">
-    <header class="edu-pattern text-white px-4 sm:px-8 py-5 shadow-md">
-      <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <span id="adminSchoolCodeBadge" class="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-bold mb-1">Kode Sekolah</span>
-          <h1 id="adminSchoolName" class="text-xl font-extrabold">Nama Sekolah</h1>
-          <p class="text-xs text-blue-100">Admin: <span id="adminUserName" class="font-semibold"></span></p>
+  <!-- ==================== 2. VIEW ADMIN SEKOLAH (CLEAN SIDEBAR LAYOUT) ==================== -->
+  <section id="viewAdmin" class="hidden min-h-screen flex flex-col lg:flex-row">
+    <!-- Sidebar Kiri -->
+    <aside class="w-full lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-blue-100 p-4 lg:p-5 flex flex-col justify-between shrink-0">
+      <div>
+        <div class="edu-pattern rounded-2xl p-4 text-white mb-5">
+          <span id="adminSchoolCodeBadge" class="inline-block px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-bold mb-1">Kode Sekolah</span>
+          <h1 id="adminSchoolName" class="text-base font-extrabold leading-snug">Nama Sekolah</h1>
+          <p class="text-[11px] text-blue-100 mt-1">Admin: <span id="adminUserName" class="font-semibold"></span></p>
         </div>
-        <div class="flex items-center gap-2">
-          <button onclick="refreshAdminData()" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold transition"><i class="fa-solid fa-rotate mr-1"></i> Muat Ulang</button>
-          <button onclick="logout()" class="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-xs font-bold transition">Keluar</button>
-        </div>
+        <nav class="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+          <button id="admBtnRINGKASAN" onclick="switchAdminTab('RINGKASAN')" class="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap transition"><i class="fa-solid fa-chart-pie w-4"></i> Ringkasan</button>
+          <button id="admBtnAKUN" onclick="switchAdminTab('AKUN')" class="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition"><i class="fa-solid fa-users w-4"></i> Guru &amp; Siswa</button>
+          <button id="admBtnMAPEL" onclick="switchAdminTab('MAPEL')" class="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition"><i class="fa-solid fa-book w-4"></i> Mata Pelajaran</button>
+          <button id="admBtnPENGATURAN" onclick="switchAdminTab('PENGATURAN')" class="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition"><i class="fa-solid fa-gear w-4"></i> Pengaturan</button>
+        </nav>
       </div>
-    </header>
+      <div class="hidden lg:flex flex-col gap-2 pt-4 border-t border-slate-100">
+        <button onclick="refreshAdminData()" class="w-full py-2 rounded-xl bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100"><i class="fa-solid fa-rotate mr-1"></i> Muat Ulang Data</button>
+        <button onclick="logout()" class="w-full py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold hover:bg-rose-100"><i class="fa-solid fa-right-from-bracket mr-1"></i> Keluar</button>
+      </div>
+    </aside>
 
-    <main class="max-w-6xl mx-auto px-4 sm:px-8 mt-6">
-      <div class="flex gap-2 overflow-x-auto pb-2 mb-5">
-        <button id="admBtnRINGKASAN" onclick="switchAdminTab('RINGKASAN')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap">Ringkasan</button>
-        <button id="admBtnAKUN" onclick="switchAdminTab('AKUN')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:bg-blue-50 border border-slate-200 whitespace-nowrap">Guru & Siswa</button>
-        <button id="admBtnMAPEL" onclick="switchAdminTab('MAPEL')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:bg-blue-50 border border-slate-200 whitespace-nowrap">Mata Pelajaran</button>
-        <button id="admBtnPENGATURAN" onclick="switchAdminTab('PENGATURAN')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:bg-blue-50 border border-slate-200 whitespace-nowrap">Pengaturan Sekolah</button>
+    <!-- Konten Utama Admin -->
+    <main class="flex-1 p-4 sm:p-7 max-w-6xl">
+      <div class="flex lg:hidden justify-end gap-2 mb-4">
+        <button onclick="refreshAdminData()" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-blue-700">Muat Ulang</button>
+        <button onclick="logout()" class="px-3 py-1.5 rounded-xl bg-rose-500 text-white text-xs font-bold">Keluar</button>
       </div>
 
-      <!-- TAB RINGKASAN -->
       <div id="admTabRINGKASAN" class="space-y-6">
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div class="bg-white p-4 rounded-2xl border border-blue-100 shadow-xs">
@@ -187,10 +187,8 @@
         </div>
       </div>
 
-      <!-- TAB AKUN GURU & SISWA -->
       <div id="admTabAKUN" class="hidden space-y-6">
         <div class="grid md:grid-cols-2 gap-6">
-          <!-- Tambah Guru -->
           <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
             <h3 class="font-bold text-slate-800 text-sm mb-3">Tambah Akun Guru</h3>
             <form id="formAdmGuru" onsubmit="addAdminGuru(event)" class="space-y-2.5">
@@ -204,7 +202,6 @@
             </form>
           </div>
 
-          <!-- Tambah Siswa -->
           <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
             <h3 class="font-bold text-slate-800 text-sm mb-3">Tambah Akun Siswa</h3>
             <form id="formAdmSiswa" onsubmit="addAdminSiswa(event)" class="space-y-2.5">
@@ -222,15 +219,13 @@
           </div>
         </div>
 
-        <!-- Import Massal Siswa -->
         <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
           <h3 class="font-bold text-slate-800 text-sm mb-1">Import Massal Siswa (Salin dari Excel/CSV)</h3>
-          <p class="text-xs text-slate-500 mb-2">Format per baris: <code>NISN, Nama Siswa, Tingkat, Rombel, PIN</code> (Contoh: <code>00912345, Budi Santoso, 7, 7A, 123456</code>)</p>
+          <p class="text-xs text-slate-500 mb-2">Format per baris: <code>NISN, Nama Siswa, Tingkat, Rombel, PIN</code></p>
           <textarea id="admBulkSiswaText" rows="3" placeholder="00912345, Budi Santoso, 7, 7A, 123456" class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono outline-none focus:ring-2 focus:ring-blue-500 mb-2"></textarea>
           <button onclick="bulkImportSiswa()" class="px-4 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold hover:bg-blue-800">Proses Import Siswa</button>
         </div>
 
-        <!-- Tabel Guru & Siswa -->
         <div class="grid md:grid-cols-2 gap-6">
           <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
             <h3 class="font-bold text-slate-800 text-sm mb-3">Daftar Guru</h3>
@@ -249,7 +244,6 @@
         </div>
       </div>
 
-      <!-- TAB MAPEL -->
       <div id="admTabMAPEL" class="hidden space-y-5">
         <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -273,7 +267,6 @@
         </div>
       </div>
 
-      <!-- TAB PENGATURAN -->
       <div id="admTabPENGATURAN" class="hidden">
         <form onsubmit="saveSchoolSettings(event)" class="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs max-w-lg space-y-4">
           <h3 class="font-bold text-slate-800 text-base">Pengaturan Profil Sekolah</h3>
@@ -295,33 +288,40 @@
     </main>
   </section>
 
-  <!-- ==================== 3. VIEW GURU ==================== -->
-  <section id="viewGuru" class="hidden min-h-screen pb-12">
-    <header class="edu-pattern text-white px-4 sm:px-8 py-5 shadow-md">
-      <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p id="guruSchoolName" class="text-xs font-bold text-blue-100">Sekolah</p>
-          <h1 class="text-xl font-extrabold">Dashboard Guru — <span id="guruUserName"></span></h1>
+  <!-- ==================== 3. VIEW GURU (CLEAN SIDEBAR LAYOUT) ==================== -->
+  <section id="viewGuru" class="hidden min-h-screen flex flex-col lg:flex-row">
+    <aside class="w-full lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-blue-100 p-4 lg:p-5 flex flex-col justify-between shrink-0 no-print">
+      <div>
+        <div class="edu-pattern rounded-2xl p-4 text-white mb-5">
+          <p id="guruSchoolName" class="text-[11px] font-bold text-blue-100">Sekolah</p>
+          <h1 class="text-base font-extrabold mt-0.5" id="guruUserName">Nama Guru</h1>
+          <span class="inline-block mt-1 px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-bold">Panel Pengajar</span>
         </div>
-        <div class="flex items-center gap-2">
-          <button onclick="refreshGuruData()" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold">Muat Ulang</button>
-          <button onclick="logout()" class="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-xs font-bold">Keluar</button>
-        </div>
+        <nav class="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+          <button id="guruBtnMATERI" onclick="switchGuruTab('MATERI')" class="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap transition"><i class="fa-solid fa-book-open w-4"></i> Materi &amp; Bab</button>
+          <button id="guruBtnTUGAS" onclick="switchGuruTab('TUGAS')" class="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition"><i class="fa-solid fa-clipboard-list w-4"></i> Tugas Siswa</button>
+          <button id="guruBtnUJIAN" onclick="switchGuruTab('UJIAN')" class="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition"><i class="fa-solid fa-laptop-file w-4"></i> Bank Soal &amp; CBT</button>
+          <button id="guruBtnNILAI" onclick="switchGuruTab('NILAI')" class="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition"><i class="fa-solid fa-chart-column w-4"></i> Rekap Nilai</button>
+        </nav>
       </div>
-    </header>
+      <div class="hidden lg:flex flex-col gap-2 pt-4 border-t border-slate-100">
+        <button onclick="refreshGuruData()" class="w-full py-2 rounded-xl bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100"><i class="fa-solid fa-rotate mr-1"></i> Muat Ulang</button>
+        <button onclick="logout()" class="w-full py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold hover:bg-rose-100"><i class="fa-solid fa-right-from-bracket mr-1"></i> Keluar</button>
+      </div>
+    </aside>
 
-    <main class="max-w-6xl mx-auto px-4 sm:px-8 mt-6">
-      <div class="flex gap-2 overflow-x-auto pb-2 mb-5">
-        <button id="guruBtnMATERI" onclick="switchGuruTab('MATERI')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap">Materi Belajar</button>
-        <button id="guruBtnUJIAN" onclick="switchGuruTab('UJIAN')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:bg-blue-50 border border-slate-200 whitespace-nowrap">Bank Soal & Ujian CBT</button>
-        <button id="guruBtnNILAI" onclick="switchGuruTab('NILAI')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:bg-blue-50 border border-slate-200 whitespace-nowrap">Rekap Nilai</button>
+    <main class="flex-1 p-4 sm:p-7 max-w-6xl">
+      <div class="flex lg:hidden justify-end gap-2 mb-4 no-print">
+        <button onclick="refreshGuruData()" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-blue-700">Muat Ulang</button>
+        <button onclick="logout()" class="px-3 py-1.5 rounded-xl bg-rose-500 text-white text-xs font-bold">Keluar</button>
       </div>
 
       <!-- TAB MATERI -->
       <div id="guruTabMATERI" class="space-y-6">
         <form id="formGuruMateri" onsubmit="saveGuruMateri(event)" class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-          <h3 class="font-bold text-slate-800 text-sm">Terbitkan Materi Baru</h3>
-          <div class="grid md:grid-cols-3 gap-3">
+          <h3 class="font-bold text-slate-800 text-sm">Terbitkan Materi Pembelajaran</h3>
+          <div class="grid md:grid-cols-4 gap-3">
+            <input id="guruMatBab" type="text" placeholder="Bab / Topik (misal: Bab 1)" class="rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500" />
             <input id="guruMatJudul" type="text" placeholder="Judul Materi" class="rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500" required />
             <select id="guruMatMapel" class="rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500"></select>
             <select id="guruMatTingkat" class="rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500"></select>
@@ -334,6 +334,29 @@
           <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">Terbitkan Materi</button>
         </form>
         <div id="guruMateriList" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+
+      <!-- TAB TUGAS -->
+      <div id="guruTabTUGAS" class="hidden space-y-6">
+        <form id="formGuruTugas" onsubmit="saveGuruTugas(event)" class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+          <h3 class="font-bold text-slate-800 text-sm">Buat Tugas Harian / Proyek</h3>
+          <div class="grid md:grid-cols-4 gap-3">
+            <input id="guruTgsJudul" type="text" placeholder="Judul Tugas" class="rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500" required />
+            <select id="guruTgsMapel" class="rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500"></select>
+            <select id="guruTgsTingkat" class="rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500"></select>
+            <input id="guruTgsTenggat" type="date" class="rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <textarea id="guruTgsInstruksi" rows="2" placeholder="Instruksi pengerjaan tugas untuk siswa..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">Terbitkan Tugas</button>
+        </form>
+        <div id="guruTugasList" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
+          <h3 class="font-bold text-slate-800 text-sm mb-3">Kiriman Tugas Siswa</h3>
+          <table class="w-full text-left">
+            <thead><tr class="text-[11px] text-slate-400 border-b"><th class="pb-2 px-3">Siswa</th><th class="pb-2 px-3">Tugas</th><th class="pb-2 px-3">Jawaban / Lampiran</th><th class="pb-2 px-3">Nilai</th><th class="pb-2 px-3 text-right">Aksi</th></tr></thead>
+            <tbody id="guruTugasSubTable"></tbody>
+          </table>
+        </div>
       </div>
 
       <!-- TAB UJIAN -->
@@ -388,8 +411,6 @@
       </div>
       <input type="hidden" id="builderUjianId" />
       <div class="p-6 overflow-y-auto space-y-5 flex-1">
-
-        <!-- SCAN SOAL DARI GAMBAR / PDF -->
         <div class="p-4 rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/70 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -413,7 +434,6 @@
         </div>
 
         <div class="grid md:grid-cols-2 gap-5">
-          <!-- Tambah Manual -->
           <div class="p-4 rounded-2xl border border-slate-200 space-y-2.5">
             <h4 class="font-bold text-xs text-blue-700 uppercase">Tambah Soal Manual (Mendukung LaTeX $...$)</h4>
             <select id="soalTipe" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
@@ -431,10 +451,9 @@
             <button onclick="addManualSoal()" class="w-full py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">+ Tambah ke Daftar</button>
           </div>
 
-          <!-- Import Aiken Universal -->
           <div class="p-4 rounded-2xl border border-slate-200 space-y-2.5">
             <h4 class="font-bold text-xs text-sky-700 uppercase">Import Cepat Format Teks (Aiken)</h4>
-            <p class="text-[11px] text-slate-500">Pisahkan tiap soal dengan 1 baris kosong. Gunakan opsi <code>A.</code> <code>B.</code> dan <code>ANSWER: A</code> atau <code>KUNCI: A</code>.</p>
+            <p class="text-[11px] text-slate-500">Pisahkan tiap soal dengan 1 baris kosong atau nomor urut (1., 2.).</p>
             <textarea id="soalImportAiken" rows="7" placeholder="Ibu kota Provinsi Jawa Timur adalah...&#10;A. Bandung&#10;B. Surabaya&#10;C. Semarang&#10;D. Malang&#10;ANSWER: B" class="w-full rounded-xl border border-slate-300 p-2.5 text-xs font-mono"></textarea>
             <button onclick="importAikenUniversal()" class="w-full py-2 rounded-xl bg-sky-600 text-white text-xs font-bold">Import Soal Teks</button>
           </div>
@@ -452,45 +471,114 @@
     </div>
   </div>
 
-  <!-- ==================== 4. VIEW SISWA ==================== -->
-  <section id="viewSiswa" class="hidden min-h-screen pb-12">
-    <header class="edu-pattern text-white px-4 sm:px-8 py-6 shadow-md">
-      <div class="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p id="siswaSchoolName" class="text-xs font-bold text-blue-100">Sekolah</p>
-          <h1 class="text-xl font-extrabold">Halo, <span id="siswaNamaHero"></span>!</h1>
+  <!-- ==================== 4. VIEW SISWA (CLEAN SIDEBAR + PROGRESS LAYOUT) ==================== -->
+  <section id="viewSiswa" class="hidden min-h-screen flex flex-col lg:flex-row">
+    <aside class="w-full lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-blue-100 p-4 lg:p-5 flex flex-col justify-between shrink-0">
+      <div>
+        <div class="edu-pattern rounded-2xl p-4 text-white mb-4">
+          <p id="siswaSchoolName" class="text-[11px] font-bold text-blue-100">Sekolah</p>
+          <h1 class="text-base font-extrabold mt-0.5">Halo, <span id="siswaNamaHero"></span>!</h1>
           <p id="siswaKelasHero" class="text-xs text-blue-100 mt-0.5">Kelas</p>
-        </div>
-        <div class="flex items-center gap-3">
-          <div class="px-3.5 py-2 rounded-2xl bg-white/15 backdrop-blur text-xs font-bold flex items-center gap-1.5">
+          <div class="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-xs font-bold">
             <i class="fa-solid fa-star text-amber-300"></i> <span id="siswaBintang">0</span> Bintang
           </div>
-          <button onclick="logout()" class="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-xs font-bold">Keluar</button>
         </div>
-      </div>
-    </header>
 
-    <main class="max-w-5xl mx-auto px-4 sm:px-8 mt-6">
-      <div class="flex gap-2 overflow-x-auto pb-2 mb-5">
-        <button id="siswaBtnMATERI" onclick="switchSiswaTab('MATERI')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap">Materi Belajar</button>
-        <button id="siswaBtnUJIAN" onclick="switchSiswaTab('UJIAN')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:bg-blue-50 border border-slate-200 whitespace-nowrap">Ujian CBT</button>
-        <button id="siswaBtnNILAI" onclick="switchSiswaTab('NILAI')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:bg-blue-50 border border-slate-200 whitespace-nowrap">Riwayat Nilai</button>
+        <!-- Bar Progres Belajar -->
+        <div class="bg-blue-50/70 border border-blue-100 rounded-2xl p-3.5 mb-4">
+          <div class="flex items-center justify-between text-xs font-bold text-blue-800 mb-1.5">
+            <span>Progres Belajar</span>
+            <span id="siswaProgressPct">0%</span>
+          </div>
+          <div class="w-full h-2 bg-blue-100 rounded-full overflow-hidden">
+            <div id="siswaProgressBar" class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width:0%"></div>
+          </div>
+          <p id="siswaProgressDetail" class="text-[11px] text-slate-500 mt-1.5">0 materi selesai</p>
+        </div>
+
+        <nav class="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+          <button id="siswaBtnMATERI" onclick="switchSiswaTab('MATERI')" class="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm whitespace-nowrap transition"><i class="fa-solid fa-book-open w-4"></i> Materi Belajar</button>
+          <button id="siswaBtnTUGAS" onclick="switchSiswaTab('TUGAS')" class="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition"><i class="fa-solid fa-clipboard-check w-4"></i> Tugas</button>
+          <button id="siswaBtnUJIAN" onclick="switchSiswaTab('UJIAN')" class="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition"><i class="fa-solid fa-pen-to-square w-4"></i> Ujian CBT</button>
+          <button id="siswaBtnNILAI" onclick="switchSiswaTab('NILAI')" class="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap transition"><i class="fa-solid fa-award w-4"></i> Nilai &amp; Sertifikat</button>
+        </nav>
+      </div>
+      <div class="hidden lg:block pt-4 border-t border-slate-100">
+        <button onclick="logout()" class="w-full py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold hover:bg-rose-100"><i class="fa-solid fa-right-from-bracket mr-1"></i> Keluar</button>
+      </div>
+    </aside>
+
+    <main class="flex-1 p-4 sm:p-7 max-w-5xl">
+      <div class="flex lg:hidden justify-end mb-4">
+        <button onclick="logout()" class="px-3 py-1.5 rounded-xl bg-rose-500 text-white text-xs font-bold">Keluar</button>
       </div>
 
-      <div id="siswaTabMATERI">
-        <div id="siswaMateriList" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      <div id="siswaTabMATERI" class="space-y-4">
+        <div id="siswaMateriList" class="space-y-4"></div>
       </div>
+
+      <div id="siswaTabTUGAS" class="hidden">
+        <div id="siswaTugasList" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+
       <div id="siswaTabUJIAN" class="hidden">
         <div id="siswaUjianList" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
       </div>
+
       <div id="siswaTabNILAI" class="hidden bg-white p-5 rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
         <table class="w-full text-left">
-          <thead><tr class="text-[11px] text-slate-400 border-b"><th class="pb-2 px-3">Ujian</th><th class="pb-2 px-3">Mapel</th><th class="pb-2 px-3">Nilai</th><th class="pb-2 px-3">Waktu</th></tr></thead>
+          <thead><tr class="text-[11px] text-slate-400 border-b"><th class="pb-2 px-3">Ujian</th><th class="pb-2 px-3">Mapel</th><th class="pb-2 px-3">Nilai</th><th class="pb-2 px-3">Tanggal</th><th class="pb-2 px-3 text-right">Sertifikat</th></tr></thead>
           <tbody id="siswaNilaiTable"></tbody>
         </table>
       </div>
     </main>
   </section>
+
+  <!-- MODAL BACA MATERI + TANYA JAWAB (SISWA) -->
+  <div id="modalMateriReader" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-6 py-4 bg-blue-700 text-white flex items-center justify-between">
+        <div>
+          <span id="readerMateriBadge" class="text-[11px] font-bold text-blue-100">Mapel • Bab</span>
+          <h3 id="readerMateriTitle" class="font-bold text-base">Judul Materi</h3>
+        </div>
+        <button onclick="closeModal('modalMateriReader')" class="text-white/80 hover:text-white text-xl font-bold">&times;</button>
+      </div>
+      <div class="p-6 overflow-y-auto space-y-5 flex-1">
+        <p id="readerMateriBody" class="text-sm text-slate-700 leading-relaxed whitespace-pre-line"></p>
+        <div id="readerMateriLinks" class="flex flex-wrap gap-2"></div>
+        <div class="border-t border-slate-200 pt-4 space-y-3">
+          <h4 class="font-bold text-xs text-slate-700 uppercase">Tanya Jawab Materi</h4>
+          <div id="readerDiskusiList" class="space-y-2 max-h-48 overflow-y-auto"></div>
+          <form onsubmit="sendMateriDiskusi(event)" class="flex gap-2">
+            <input id="readerDiskusiInput" type="text" placeholder="Tulis pertanyaan atau komentar..." class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500" />
+            <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">Kirim</button>
+          </form>
+        </div>
+      </div>
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-between items-center">
+        <button onclick="closeModal('modalMateriReader')" class="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-600">Tutup</button>
+        <button onclick="markMateriSelesai()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"><i class="fa-solid fa-check mr-1"></i> Tandai Selesai</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL KUMPUL TUGAS (SISWA) -->
+  <div id="modalKumpulTugas" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <form onsubmit="submitSiswaTugas(event)" class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="kumpulTugasTitle" class="font-bold text-base text-slate-900">Kumpulkan Tugas</h3>
+        <button type="button" onclick="closeModal('modalKumpulTugas')" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
+      </div>
+      <input type="hidden" id="kumpulTugasId" />
+      <textarea id="kumpulTugasJawaban" rows="4" placeholder="Tulis jawaban tugas Anda di sini..." class="w-full rounded-xl border border-slate-300 p-3 text-xs outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+      <input id="kumpulTugasLink" type="url" placeholder="Atau tempel link Google Drive / foto tugas (opsional)" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs outline-none focus:ring-2 focus:ring-blue-500" />
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeModal('modalKumpulTugas')" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">Batal</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">Kirim Tugas</button>
+      </div>
+    </form>
+  </div>
 
   <!-- ==================== 5. VIEW CBT EXAM ==================== -->
   <section id="viewCBT" class="hidden min-h-screen pb-12">
